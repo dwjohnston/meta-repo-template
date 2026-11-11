@@ -135,18 +135,25 @@ container. Changing the list needs `./apply.sh` and a container rebuild.
 
 ### Ports
 
-`ports` lists container ports, or `start-end` ranges, to reach from the host.
-Each is published on `127.0.0.1` at the same port + 10000:
+`ports.publish` lists container ports, or `start-end` ranges, to reach from
+the host. Each is published on `127.0.0.1` at port + `ports.host_offset`
+(10000 if unset):
 
 ```yaml
 ports:
-  - 3000-3003   # http://localhost:13000-13003
-  - 5173        # http://localhost:15173
+  host_offset: 10000
+  publish:
+    - 3000-3003   # http://localhost:13000-13003
+    - 5173        # http://localhost:15173
 ```
 
 Servers must listen on `0.0.0.0` inside the container. Keep the list short:
-publishing a large range makes the container very slow to start. Setting
-`ports` in `meta-repo.local.yaml` replaces the shared list.
+publishing a large range makes the container very slow to start.
+
+To run more than one container at once (different meta-repos or checkouts),
+give each its own `host_offset` in `meta-repo.local.yaml`, e.g. `20000`, so the
+host ports don't clash. `host_offset` and `publish` can each be overridden on
+their own; a local `publish` list replaces the shared one.
 
 ### Proxies
 

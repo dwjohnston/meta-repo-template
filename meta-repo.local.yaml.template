@@ -54,6 +54,12 @@ proxy:
 #   - ~/.aliases
 #   - ~/git-workspace/dotfiles/aliases
 
+# Optional. Host port offset for this checkout. Container port 5173 is
+# published at 5173 + host_offset. Give each checkout you run at the same time
+# a different offset so their host ports don't clash.
+# ports:
+#   host_offset: 20000
+
 # Optional extra folders just for you, same format as in meta-repo.yaml.
 # folders:
 #   - path: "my-scratch-repo"

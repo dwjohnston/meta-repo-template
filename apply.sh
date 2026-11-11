@@ -327,16 +327,31 @@ done <<< "$ENV_KEYS"
 
 # ---------------------------------------------------------------------------
 # ports
-#   Container ports (or `start-end` ranges) to publish on the host, at the
-#   same port + 10000 and bound to 127.0.0.1. Keep the list short: publishing
-#   a large range makes the container very slow to start.
+#   ports.publish: container ports (or `start-end` ranges) to publish on the
+#   host, bound to 127.0.0.1. ports.host_offset (default 10000) is added to get
+#   the host port, so containers from different checkouts can use different
+#   offsets and not clash. Keep the list short: publishing a large range makes
+#   the container very slow to start.
 # ---------------------------------------------------------------------------
 PORT_OFFSET=10000
 PORT_SPECS=""
 PORT_RANGES=""
-if [[ "$(q '.ports // [] | tag')" != "!!seq" ]]; then
-    err "ports must be a list (each entry starts with \"- \")"
+PORTS_TAG=$(q '.ports // {} | tag')
+if [[ "$PORTS_TAG" != "!!map" ]]; then
+    err "ports must be a map with 'host_offset' and 'publish', e.g.
+      ports:
+        host_offset: 10000
+        publish:
+          - 3000-3003"
+elif [[ "$(q '.ports.publish // [] | tag')" != "!!seq" ]]; then
+    err "ports.publish must be a list (each entry starts with \"- \")"
 else
+    offset=$(q '.ports.host_offset // 10000')
+    if ! [[ "$offset" =~ ^[0-9]+$ ]] || [[ $((10#$offset)) -gt 65534 ]]; then
+        err "ports.host_offset '$offset' must be a whole number from 0 to 65534"
+        offset=10000
+    fi
+    PORT_OFFSET=$((10#$offset))
     while IFS= read -r spec; do
         [[ -n "$spec" ]] || continue
         if [[ "$spec" =~ ^([0-9]+)$ ]]; then
@@ -349,13 +364,13 @@ else
         fi
         lo=$((10#$lo)); hi=$((10#$hi))
         if [[ $lo -lt 1 || $hi -gt $((65535 - PORT_OFFSET)) || $lo -gt $hi ]]; then
-            err "port '$spec' must be within 1-$((65535 - PORT_OFFSET)) (the host port is +$PORT_OFFSET), with the start of a range not after its end"
+            err "port '$spec' must be within 1-$((65535 - PORT_OFFSET)) (ports.host_offset is $PORT_OFFSET and host ports stop at 65535), with the start of a range not after its end"
             continue
         fi
         while IFS=' ' read -r olo ohi; do
             [[ -n "$olo" ]] || continue
             if [[ $lo -le $ohi && $hi -ge $olo ]]; then
-                err "port '$spec' overlaps another entry in ports"
+                err "port '$spec' overlaps another entry in ports.publish"
             fi
         done <<< "$PORT_RANGES"
         PORT_RANGES="$PORT_RANGES$lo $hi"$'\n'
@@ -364,7 +379,7 @@ else
         else
             PORT_SPECS="${PORT_SPECS}127.0.0.1:$((lo + PORT_OFFSET))-$((hi + PORT_OFFSET)):$lo-$hi"$'\n'
         fi
-    done <<< "$(q '.ports // [] | .[]')"
+    done <<< "$(q '.ports.publish // [] | .[]')"
 fi
 
 # ---------------------------------------------------------------------------
@@ -595,7 +610,7 @@ if [[ -n "$GIT_NAME" ]]; then
     echo "  git:      $GIT_NAME <$GIT_EMAIL>"
 fi
 if [[ -n "$PORT_SPECS" ]]; then
-    echo "  ports (host:container):"
+    echo "  ports (host -> container, host_offset $PORT_OFFSET):"
     printf '%s' "$PORT_SPECS" | sed -e 's/^127\.0\.0\.1:/    /' -e 's/:/ -> /'
 fi
 printf '%s' "$FOLDER_NAMES" | while IFS= read -r name; do
