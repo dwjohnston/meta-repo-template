@@ -65,7 +65,8 @@
         "eamodio.gitlens",
         "GitHub.copilot",
         "GitHub.copilot-chat",
-        "openai.chatgpt"
+        "openai.chatgpt",
+        "oxc.oxc-vscode"
       ]
     }
   }
