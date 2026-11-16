@@ -46,6 +46,9 @@
         // Prevent VS Code from injecting Git authentication into terminals.
         // https://github.com/microsoft/vscode/blob/main/extensions/git/package.json#L3941
         "git.terminalAuthentication": false,
+        // Don't make VS Code the Git editor for Git commands run in terminals.
+        // https://github.com/microsoft/vscode/blob/main/extensions/git/package.json
+        "git.terminalGitEditor": false,
         // Don't auto-forward ports; compose.yaml publishes the ones we want.
         "remote.autoForwardPorts": false,
         "remote.restoreForwardedPorts": false,
