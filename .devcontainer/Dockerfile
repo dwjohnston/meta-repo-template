@@ -110,6 +110,9 @@ RUN curl -fsSL https://bun.sh/install | bash
 
 # Claude Code CLI (latest at build time; it updates itself afterwards)
 RUN curl -fsSL https://claude.ai/install.sh | bash
+# Default model and effort for Claude Code, in the CLI and the VS Code extension.
+# /model and /effort still change them for a session.
+ENV ANTHROPIC_MODEL=claude-opus-5-5 CLAUDE_CODE_EFFORT_LEVEL=low
 
 # OpenAI Codex CLI (latest at build time), installed globally into the default Node
 RUN . "$NVM_DIR/nvm.sh" && npm install -g @openai/codex
