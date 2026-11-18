@@ -113,6 +113,14 @@ RUN curl -fsSL https://claude.ai/install.sh | bash
 # Default model and effort for Claude Code, in the CLI and the VS Code extension.
 # /model and /effort still change them for a session.
 ENV ANTHROPIC_MODEL=claude-opus-5-5 CLAUDE_CODE_EFFORT_LEVEL=low
+# Claude Code skips permission prompts in every session, including `claude -p`
+# subprocesses. The container is the sandbox. Managed settings, because
+# ~/.claude is a persisted volume that would hide a file baked in there.
+USER root
+RUN mkdir -p /etc/claude-code \
+    && printf '{\n  "permissions": { "defaultMode": "bypassPermissions" },\n  "skipDangerousModePermissionPrompt": true\n}\n' \
+        > /etc/claude-code/managed-settings.json
+USER vscode
 
 # OpenAI Codex CLI (latest at build time), installed globally into the default Node
 RUN . "$NVM_DIR/nvm.sh" && npm install -g @openai/codex
