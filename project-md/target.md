@@ -54,5 +54,10 @@ turns into:
         skills/
             <skill-name>/     # same set as above
                 SKILL.md
+
+/workspace/
+    agent-skills/         # mounted from ~/git-workspace/agent-skills
+    thunderjar/           # mounted from ~/git-workspace/thunderjar
+        node_modules/     # separate named volume, not the host folder
 ```
 
