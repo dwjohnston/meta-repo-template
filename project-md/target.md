@@ -20,8 +20,12 @@ meta-repo-template/
 # meta-repo.yaml
 
 install-skills-for:
-    - copilot
-    - claude
+    - name: claude
+      folder: ~/.claude/skills
+    - name: copilot
+      folder: ~/.copilot/skills
+    - name: workspace
+      folder: /workspace/.agents/skills
 ```
 
 
@@ -37,6 +41,12 @@ turns into:
             <skill-name>/     # one per skill from shared/, third-party/, personal/
                 SKILL.md
     .copilot/
+        skills/
+            <skill-name>/     # same set as above
+                SKILL.md
+
+/workspace/
+    .agents/
         skills/
             <skill-name>/     # same set as above
                 SKILL.md
