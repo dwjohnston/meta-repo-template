@@ -23,6 +23,14 @@ meta-repo-template/
 # Per person: set it in meta-repo.local.yaml.
 root: "~/git-workspace"
 
+# Folders under root, each mounted at /workspace/<path>.
+folders:
+  - path: "agent-skills"
+  - path: "thunderjar"
+    description: The thunderjar implementation
+    separate_mounts:
+      - node_modules
+
 install-skills-for:
     - name: claude
       folder: ~/.claude/skills
