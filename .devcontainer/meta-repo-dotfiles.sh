@@ -7,6 +7,10 @@
 # override it.
 export GIT_EDITOR="${EDITOR:-nano}"
 
+# Source each personal dotfile. apply.sh lists them colon-separated, e.g.
+#   META_REPO_DOTFILES=/home/vscode/.aliases:/home/vscode/git-workspace/dotfiles/aliases
+# Each pass takes the text before the first `:` as the next file, then drops it
+# from the list. No arrays, because bash and zsh index them differently.
 _mr_rest=${META_REPO_DOTFILES:-}
 while [ -n "$_mr_rest" ]; do
     _mr_file=${_mr_rest%%:*}
