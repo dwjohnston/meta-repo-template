@@ -1,13 +1,12 @@
 # meta-repo template
 
-Open several repositories together in one dev container, with Docker-in-Docker,
-Node (nvm), bun, gh and the Claude Code CLI preinstalled. Agent conversations
-(Claude Code, Copilot / VS Code chat) survive container rebuilds.
+A template for a meta repo dev container. 
 
-Inside the container:
+
+Inside the container you get a file structure like this 
 
 ```
-/workspace/
+/workspace/ 👈 starting directory when you open the container
     AGENTS.md / CLAUDE.md   # instructions for agents (from .root/)
     .workspace/             # read-only Dockerfile, devcontainer.json, compose.yaml
     foo/                    # your repos
@@ -17,77 +16,56 @@ Inside the container:
 ~/.copilot/skills/<name>/
 ```
 
-## Setting up for a team (once)
+## Skills
 
-Fork this template, then edit and commit:
+Skills in the `./skills` folder are installed as _user skills_ inside the container (ie. globally available). 
 
-- `meta-repo.yaml`: `metarepo_id`, the `folders` (repos) everyone works on,
-  `separate_mounts`, `persistent_volumes`, `ports` and the `env` keys the
-  container needs.
-- `.devcontainer/Dockerfile`: extra tools. Uncomment the certs block if you
-  need corporate CA certificates (put `.crt` files in `.devcontainer/certs/`).
-- `.root/AGENTS.md` and `skills/shared/.agents/skills/`: instructions and skills for agents.
+You can still install skills in your projects per normal. 
 
-## Using it (each person)
+Skills are separated into three tiers: 
 
-Requirements: Docker, VS Code with the Dev Containers extension, and
-[mikefarah/yq](https://github.com/mikefarah/yq#install) v4 (`brew install yq`).
+- Versioned third party skills 
+- Skills that are versioned specifically as part of this project
+- Skills that are personal to the user and are git ignored. 
 
-1. Clone your repos into one folder, e.g. `~/git-workspace/foo`, `~/git-workspace/bar`.
-2. Create your local config:
 
-   ```bash
-   cp meta-repo.local.yaml.template meta-repo.local.yaml
-   ```
 
-   Set `root`, values for each `env` key, and any proxies. Optionally set `git`
-   name and email if commits inside the container should be attributed to
-   something other than your host `.gitconfig`.
-3. Generate the Compose config:
+## Configuration Files
 
-   ```bash
-   ./apply.sh           # or ./apply.sh --admin to also mount this repo
-   ```
+There are two config files: 
 
-4. Open this folder in VS Code and run **Dev Containers: Reopen in Container**.
+- meta-repo.yaml 
+- meta-repo.local.yaml  (gitignored)
+
+Both can be identical - the configs are merged. Put personal settings or things that are changing frequently the meta-repo.local.yaml
+
+## Getting started
+
+You need:
+
+- Docker 
+- The [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)
+- yq (`brew install yq`)
+
+- Clone repo
+- Copy the meta-repo.local.yaml.template to `meta-repo.local.yaml` and populate
+  - folders
+  - env 
+
+Then run 
+
+```bash
+./apply.sh
+```
+
+Then Cmd+Shift+P: "Dev Containers: Open Folder in Container" and select this project.
+
 
 After changing `meta-repo.yaml`, `meta-repo.local.yaml` or the Dockerfile,
 re-run `./apply.sh` and **Dev Containers: Rebuild Container**. Changes to
 skill and `.root/` files show up live; adding or removing a skill needs `./apply.sh`.
 
-## Agent skills
-
-Skills live in three folders, each with an `.agents/skills/<name>/SKILL.md` per skill:
-
-| Folder | What | In git |
-|---|---|---|
-| `skills/shared/` | The team's own skills | Yes |
-| `skills/third-party/` | Installed with `bunx skills`, tracked in `skills-lock.json` | Yes |
-| `skills/personal/` | Your own | No |
-
-`apply.sh` mounts every skill into each `install-skills-for` folder in `meta-repo.yaml`. A skill name must be unique across the three.
-
-Third-party skills come from [dwjohnston/agent-skills](https://github.com/dwjohnston/agent-skills):
-
-```bash
-make skills-add      # bunx skills add dwjohnston/agent-skills
-make skills-update   # bunx skills update
-```
-
-## Configuration
-
-| `meta-repo.yaml` (committed) | `meta-repo.local.yaml` (gitignored) |
-|---|---|
-| `metarepo_id`, `metarepo_suffix` | `root` (host path) |
-| `folders`, `separate_mounts`, `ignore` | `env` values |
-| `persistent_volumes`, `ports` | `proxy` |
-| `env` keys | `dotfiles` |
-| | extra personal `folders` |
-
-The local file overrides the shared one. `folders` are combined, matched on
-`path`. `git` (the commit identity) can go in either file; the local file wins,
-so a team default in `meta-repo.yaml` is overridable per person. Each folder is mounted at `/workspace/<folder name>`, so folder names
-must be unique.
+## Configuration Reference
 
 ### Hiding files (`ignore`)
 
@@ -216,7 +194,7 @@ Consider the ways such a template might want to be used:
 1. As a general container for a single person for multiple repos, whether related or not
 2. As a single repo container for some work, to be version controlled 
 3. A shared project container for an entire team 
-  - Needs .gitignored individual mappings for things like file paths, environment variables 
+
 
 _This started out as 3. but I'm moving it back to 1+2._
 
