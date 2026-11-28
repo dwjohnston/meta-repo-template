@@ -9,11 +9,12 @@ Inside the container:
 ```
 /workspace/
     AGENTS.md / CLAUDE.md   # instructions for agents (from .root/)
-    .agents/skills/         # shared skills (also at /workspace/.claude/skills)
     .workspace/             # read-only Dockerfile, devcontainer.json, compose.yaml
     foo/                    # your repos
     bar/
     meta-repo-template/     # this repo, only with ./apply.sh --admin
+~/.claude/skills/<name>/    # every skill, per `install-skills-for`
+~/.copilot/skills/<name>/
 ```
 
 ## Setting up for a team (once)
@@ -25,7 +26,7 @@ Fork this template, then edit and commit:
   container needs.
 - `.devcontainer/Dockerfile`: extra tools. Uncomment the certs block if you
   need corporate CA certificates (put `.crt` files in `.devcontainer/certs/`).
-- `.root/AGENTS.md` and `.agents/skills/`: instructions and skills for agents.
+- `.root/AGENTS.md` and `skills/shared/.agents/skills/`: instructions and skills for agents.
 
 ## Using it (each person)
 
@@ -52,12 +53,21 @@ Requirements: Docker, VS Code with the Dev Containers extension, and
 
 After changing `meta-repo.yaml`, `meta-repo.local.yaml` or the Dockerfile,
 re-run `./apply.sh` and **Dev Containers: Rebuild Container**. Changes to
-`.agents/` and `.root/` files show up live.
+skill and `.root/` files show up live; adding or removing a skill needs `./apply.sh`.
 
 ## Agent skills
 
-Skills come from [dwjohnston/agent-skills](https://github.com/dwjohnston/agent-skills)
-and are tracked in `skills-lock.json`:
+Skills live in three folders, each with an `.agents/skills/<name>/SKILL.md` per skill:
+
+| Folder | What | In git |
+|---|---|---|
+| `skills/shared/` | The team's own skills | Yes |
+| `skills/third-party/` | Installed with `bunx skills`, tracked in `skills-lock.json` | Yes |
+| `skills/personal/` | Your own | No |
+
+`apply.sh` mounts every skill into each `install-skills-for` folder in `meta-repo.yaml`. A skill name must be unique across the three.
+
+Third-party skills come from [dwjohnston/agent-skills](https://github.com/dwjohnston/agent-skills):
 
 ```bash
 make skills-add      # bunx skills add dwjohnston/agent-skills

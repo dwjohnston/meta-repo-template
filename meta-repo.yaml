@@ -25,7 +25,20 @@ metarepo_id: "meta-repo-template"
 git:
   name: "blacksheep-bot"
   email: "bot@blacksheepcode.com"
-# Folders under each person's `root` (set in meta-repo.local.yaml) that make up
+# The host folder your repos live in. `~` is expanded.
+# Per person: set it in meta-repo.local.yaml.
+root: "~/git-workspace"
+
+# Where in the container skills are installed. Every skill from
+# skills/{shared,third-party,personal}/.agents/skills/ is mounted into each
+# folder. `~` is the container user's home.
+install-skills-for:
+  - name: claude
+    folder: ~/.claude/skills
+  - name: copilot
+    folder: ~/.copilot/skills
+
+# Folders under `root` that make up
 # the meta-repo. Each is mounted at /workspace/<folder name>.
 #
 # separate_mounts are paths inside the folder that get a named volume instead

@@ -178,7 +178,7 @@ case "$ROOT" in
 esac
 ROOT=${ROOT%/}
 if [[ -z "$ROOT" ]]; then
-    err "root must be set (in meta-repo.local.yaml)"
+    err "root must be set (in meta-repo.yaml or meta-repo.local.yaml)"
 elif [[ "$ROOT" != /* ]]; then
     err "root '$ROOT' must be an absolute path"
 elif [[ ! -d "$ROOT" ]]; then
@@ -188,7 +188,7 @@ fi
 # ---------------------------------------------------------------------------
 # Names that are taken at /workspace/<name>
 # ---------------------------------------------------------------------------
-RESERVED=$(printf '%s\n' .agents .workspace .claude)
+RESERVED=$(printf '%s\n' .workspace)
 ROOT_ENTRIES=""
 if [[ -d "$ROOT_FILES_DIR" ]]; then
     for entry in "$ROOT_FILES_DIR"/* "$ROOT_FILES_DIR"/.[!.]*; do
@@ -415,6 +415,51 @@ while [[ $i -lt $DOTFILE_COUNT ]]; do
     i=$((i + 1))
 done
 
+# ---------------------------------------------------------------------------
+# Skills
+#   Every skill in skills/{shared,third-party,personal}/.agents/skills/<name>/
+#   is mounted into each `install-skills-for` folder. Names must be unique
+#   across the three tiers. Re-run apply.sh after adding or removing a skill.
+# ---------------------------------------------------------------------------
+SKILL_TIERS="shared third-party personal"
+SKILLS=""   # lines of `<tier>/<name>`
+SKILL_NAMES=""
+for tier in $SKILL_TIERS; do
+    dir="$SCRIPT_DIR/skills/$tier/.agents/skills"
+    [[ -d "$dir" ]] || continue
+    for skill in "$dir"/*/; do
+        [[ -f "$skill/SKILL.md" ]] || continue
+        name=$(basename "$skill")
+        if printf '%s' "$SKILL_NAMES" | grep -qxF "$name"; then
+            err "skill '$name' is in more than one of skills/{shared,third-party,personal}"
+            continue
+        fi
+        SKILL_NAMES="$SKILL_NAMES$name"$'\n'
+        SKILLS="$SKILLS$tier/$name"$'\n'
+    done
+done
+
+SKILL_TARGETS=""
+SKILL_TARGET_COUNT=$(q '.["install-skills-for"] // [] | length')
+i=0
+while [[ $i -lt $SKILL_TARGET_COUNT ]]; do
+    tname=$(q ".[\"install-skills-for\"][$i].name // \"\"")
+    folder=$(q ".[\"install-skills-for\"][$i].folder // \"\"")
+    case "$folder" in
+        "~") folder=$CONTAINER_HOME ;;
+        "~/"*) folder="$CONTAINER_HOME/${folder#\~/}" ;;
+    esac
+    folder=${folder%/}
+    if [[ -z "$folder" ]]; then
+        err "install-skills-for '$tname' needs a folder"
+    elif [[ "$folder" != /* ]]; then
+        err "install-skills-for '$tname' folder '$folder' must be absolute or start with ~/"
+    else
+        SKILL_TARGETS="$SKILL_TARGETS$folder"$'\n'
+    fi
+    i=$((i + 1))
+done
+
 if [[ $ERRORS -gt 0 ]]; then
     die "$ERRORS problem(s) found; compose.local.yaml was not written"
 fi
@@ -570,6 +615,17 @@ while [[ $i -lt $FOLDER_COUNT ]]; do
     fi
     i=$((i + 1))
 done
+
+# Skills, read-write so host edits show up live, in each install folder
+printf '%s' "$SKILL_TARGETS" | while IFS= read -r folder; do
+    [[ -n "$folder" ]] || continue
+    printf '%s' "$SKILLS" | while IFS= read -r skill; do
+        [[ -n "$skill" ]] && add_bind "../skills/${skill%%/*}/.agents/skills/${skill#*/}" "$folder/${skill#*/}"
+    done
+done
+if [[ -n "$SKILL_TARGETS" ]]; then
+    D="$(printf '%s' "$SKILL_TARGETS" | paste -sd: -)" gen '.services.dev.environment.META_REPO_SKILL_DIRS = strenv(D)'
+fi
 
 # persistent_volumes
 while IFS= read -r pv; do

@@ -71,10 +71,17 @@ for p in "${AGENT_STATE_PATHS[@]}" "${EXTRA_PATHS[@]}"; do
 done
 
 # /workspace itself is not a mount, but may be left with a stale UID after
-# Dev Containers remaps the vscode UID. /workspace/.claude is created by Docker
-# as root, as the parent of the .claude/skills mount.
+# Dev Containers remaps the vscode UID.
 chown "$USER_UID:$USER_GID" /workspace
-[[ -d /workspace/.claude ]] && chown "$USER_UID:$USER_GID" /workspace/.claude
+
+# Skill install folders (e.g. ~/.claude/skills) are created by Docker as root,
+# as the parents of the per-skill bind mounts.
+IFS=':' read -r -a SKILL_DIRS <<< "${META_REPO_SKILL_DIRS:-}"
+for d in "${SKILL_DIRS[@]}"; do
+    [[ -d "$d" ]] || continue
+    chown "$USER_UID:$USER_GID" "$d"
+    fix_parents "$d"
+done
 
 # ~/.claude.json -> ~/.claude/.claude.json
 claude_json="$USER_HOME/.claude.json"

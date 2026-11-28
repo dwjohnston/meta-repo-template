@@ -28,14 +28,8 @@ services:
         target: /workspace/.workspace/compose.yaml
         read_only: true
 
-      # Shared skills, read-write so host edits show up live and agents can
-      # edit their own skills. Also exposed where Claude Code looks for skills.
-      - type: bind
-        source: ../.agents
-        target: /workspace/.agents
-      - type: bind
-        source: ../.agents/skills
-        target: /workspace/.claude/skills
+      # Skills are bound per skill into each `install-skills-for` folder by
+      # compose.local.yaml (see apply.sh).
 
       # Persisted agent conversations/state. Only these specific paths are
       # persisted, never all of ~/.vscode-server (extension version conflicts).

@@ -35,13 +35,14 @@ user (which file, what to add) instead of making it.
 | VS Code extensions, dev container features | `.devcontainer/devcontainer.json` |
 | Corporate CA certs | `.devcontainer/certs/*.crt` and uncomment the block in the Dockerfile |
 | Instructions for agents in the container | `.root/AGENTS.md` |
-| Shared skills | `.agents/skills/<name>/SKILL.md` |
+| Shared skills | `skills/shared/.agents/skills/<name>/SKILL.md` |
+| Which agents get the skills | `meta-repo.yaml` → `install-skills-for` |
 
 Never edit `.devcontainer/compose.local.yaml`: `apply.sh` generates it.
 
 ## Applying a change
 
-Skills and `.root/AGENTS.md` are live-mounted, so edits show up immediately.
+Skills and `.root/AGENTS.md` are live-mounted, so edits show up immediately. A new or removed skill needs `./apply.sh` and a rebuild.
 Everything else needs the host:
 
 1. On the **host**: `./apply.sh` (or `./apply.sh --admin`). It needs `yq` and

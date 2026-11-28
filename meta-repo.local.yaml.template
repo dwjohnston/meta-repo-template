@@ -5,8 +5,9 @@
 # Values here override meta-repo.yaml. Folders are combined with the shared
 # list, matched on `path`.
 
-# The host folder your repos live in. `~` is expanded.
-root: "~/git-workspace"
+# Optional. The host folder your repos live in, overriding meta-repo.yaml.
+# `~` is expanded.
+# root: "~/git-workspace"
 
 # Optional. Commit identity inside the container, as if `git config --global
 # user.name` and `user.email` had been run. Overrides the host .gitconfig VS Code
