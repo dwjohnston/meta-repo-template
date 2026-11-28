@@ -90,5 +90,3 @@ persistent_volumes:
     appearsInIndex: true
     description: Git worktrees, kept across container rebuilds
 
-# Environment variables the container expects. Declare the keys here and leave
-# the values empty; each person sets the values in meta-repo.local.yaml.
