@@ -19,7 +19,9 @@ meta-repo-template/
 ```yaml
 # meta-repo.yaml
 
-workspace-folder: /workspace
+# The host folder your repos live in. `~` is expanded.
+# Per person: set it in meta-repo.local.yaml.
+root: "~/git-workspace"
 
 install-skills-for:
     - name: claude
