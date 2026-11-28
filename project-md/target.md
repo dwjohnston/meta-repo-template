@@ -14,7 +14,20 @@ meta-repo-template/
             skills-lock.json
         personal/
             //as above
+            .gitignore # ignores everything except the folders down to .agents/skills/
 
+
+```gitignore
+# skills/personal/.gitignore
+# Personal skills stay out of git; only the empty folder path is kept.
+/*
+!/.gitignore
+!/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/.gitkeep
+```
 
 ```yaml
 # meta-repo.yaml
