@@ -288,11 +288,31 @@ done
 
 # ---------------------------------------------------------------------------
 # persistent_volumes
+#   Each value is a container path, or a map with `path`, an optional
+#   `description`, and `appearsInIndex` (default false) to list it in the
+#   container's /workspace/AGENTS.md.
 # ---------------------------------------------------------------------------
 PV_NAMES=$(q '.persistent_volumes // {} | keys | .[]')
+# The container path of persistent volume $PV.
+pv_path() {
+    q '.persistent_volumes[strenv(PV)] | ((select(tag == "!!map") | .path // ""), (select(tag == "!!str")))'
+}
+PV_INDEX=""   # lines of `<path>\t<description>` for AGENTS.md
 while IFS= read -r pv; do
     [[ -n "$pv" ]] || continue
-    target=$(PV="$pv" q '.persistent_volumes[strenv(PV)] // ""')
+    target=$(PV="$pv" pv_path)
+    kind=$(PV="$pv" q '.persistent_volumes[strenv(PV)] | tag')
+    if [[ "$kind" == "!!map" ]]; then
+        in_index=$(PV="$pv" q '.persistent_volumes[strenv(PV)].appearsInIndex // false')
+        description=$(PV="$pv" q '.persistent_volumes[strenv(PV)].description // ""')
+        case "$in_index" in
+            true) PV_INDEX="$PV_INDEX${target%/}/"$'\t'"$description"$'\n' ;;
+            false) ;;
+            *) err "persistent_volumes '$pv' appearsInIndex must be true or false (got '$in_index')" ;;
+        esac
+    elif [[ "$kind" != "!!str" ]]; then
+        err "persistent_volumes '$pv' must be a container path or a map with 'path'"
+    fi
     if ! [[ "$pv" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
         err "persistent_volumes name '$pv' may only contain letters, digits, '_', '.' and '-'"
     fi
@@ -540,9 +560,12 @@ AGENTS_TEMPLATE="$ROOT_FILES_DIR/AGENTS.md"
 AGENTS_GENERATED="$SCRIPT_DIR/.devcontainer/AGENTS.generated.md"
 USE_GENERATED_AGENTS=false
 if [[ -f "$AGENTS_TEMPLATE" ]] && grep -qF "$LAYOUT_MARKER" "$AGENTS_TEMPLATE"; then
-    # One `<path>/  # <description>` line per folder, comments aligned.
-    q -r '.folders[] | .path + "/\t" + (.description // "")' \
-        | awk -F'\t' '
+    # One `<path>/  # <description>` line per folder and per indexed
+    # persistent volume, comments aligned. Volumes under /workspace/ are shown
+    # relative to it, like the folders; others by their full path.
+    { q -r '.folders[] | .path + "/\t" + (.description // "")'
+      printf '%s' "$PV_INDEX" | sed 's|^/workspace/||'
+    } | awk -F'\t' '
             { p[NR] = $1; d[NR] = $2; if (length($1) > w) w = length($1) }
             END {
                 for (i = 1; i <= NR; i++) {
@@ -630,7 +653,7 @@ fi
 # persistent_volumes
 while IFS= read -r pv; do
     [[ -n "$pv" ]] || continue
-    target=$(PV="$pv" q '.persistent_volumes[strenv(PV)]')
+    target=$(PV="$pv" pv_path)
     add_volume "persist-$pv" "$target"
 done <<< "$PV_NAMES"
 

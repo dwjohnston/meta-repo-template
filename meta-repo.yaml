@@ -74,13 +74,21 @@ ports:
     - 5173
 
 # Container directories kept across rebuilds, so tools don't need to be
-# reinstalled each time. <volume name>: <container path>
+# reinstalled each time. <volume name>: <container path>, or a map:
+#
+#   path            the container path
+#   description     optional, written next to it in /workspace/AGENTS.md
+#   appearsInIndex  optional, default false. List it in /workspace/AGENTS.md
 persistent_volumes:
   tool-cache: /home/vscode/.cache
-  persist: /workspace/persistence
+  persist:
+    path: /workspace/persistence
+    appearsInIndex: true
+    description: Kept across container rebuilds
+  worktrees:
+    path: /workspace/worktrees
+    appearsInIndex: true
+    description: Git worktrees, kept across container rebuilds
 
 # Environment variables the container expects. Declare the keys here and leave
 # the values empty; each person sets the values in meta-repo.local.yaml.
-env:
-  THUNDERJAR_TRY_JS_DIR: /workspace/tj-js
-  THUNDERJAR_TRY_NON_JS_DIR: /workspace/tj-nojs
