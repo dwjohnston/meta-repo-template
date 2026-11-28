@@ -26,7 +26,7 @@
   "remoteEnv": {
     "SSH_AUTH_SOCK": null,
     "GIT_ASKPASS": null,
-    "SSH_ASKPASS": null
+    "SSH_ASKPASS": null,
   },
   "customizations": {
     "vscode": {
