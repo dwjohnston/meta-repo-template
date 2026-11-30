@@ -15,4 +15,4 @@ one workspace (a "meta-repo"). This file is at `/workspace/AGENTS.md`.
     <!-- meta-repo:folders -->
 ```
 
-`/workspace/` itself is not version controlled. Each folder listed above is its own repository.
+`/workspace/` itself is not version controlled. Each folder under Repos or Meta Repo is its own repository.

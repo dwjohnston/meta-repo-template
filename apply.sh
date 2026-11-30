@@ -560,15 +560,21 @@ AGENTS_TEMPLATE="$ROOT_FILES_DIR/AGENTS.md"
 AGENTS_GENERATED="$SCRIPT_DIR/.devcontainer/AGENTS.generated.md"
 USE_GENERATED_AGENTS=false
 if [[ -f "$AGENTS_TEMPLATE" ]] && grep -qF "$LAYOUT_MARKER" "$AGENTS_TEMPLATE"; then
-    # One `<path>/  # <description>` line per folder and per indexed
-    # persistent volume, comments aligned. Volumes under /workspace/ are shown
-    # relative to it, like the folders; others by their full path.
-    { q -r '.folders[] | .path + "/\t" + (.description // "")'
-      printf '%s' "$PV_INDEX" | sed 's|^/workspace/||'
+    # One `<path>/  # <description>` line per folder, per indexed persistent
+    # volume and, in admin mode, for this repo, under a heading for each kind
+    # (omitted when empty). Comments are aligned. Volumes under /workspace/ are
+    # shown relative to it, like the folders; others by their full path.
+    # Each record is `<section>\t<path>\t<description>`.
+    { q -r '.folders[] | "Repos\t" + .path + "/\t" + (.description // "")'
+      printf '%s' "$PV_INDEX" | sed -e 's|^/workspace/||' -e $'s|^|Volumes\t|'
+      if $ADMIN; then
+          printf 'Meta Repo\t%s/\t%s\n' "$REPO_NAME" "The meta-repo: how this environment is built"
+      fi
     } | awk -F'\t' '
-            { p[NR] = $1; d[NR] = $2; if (length($1) > w) w = length($1) }
+            { s[NR] = $1; p[NR] = $2; d[NR] = $3; if (length($2) > w) w = length($2) }
             END {
                 for (i = 1; i <= NR; i++) {
+                    if (s[i] != s[i - 1]) printf "\n    # %s\n", s[i]
                     if (d[i] == "") printf "    %s\n", p[i]
                     else printf "    %-" w "s  # %s\n", p[i], d[i]
                 }
