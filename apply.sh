@@ -178,7 +178,7 @@ case "$ROOT" in
 esac
 ROOT=${ROOT%/}
 if [[ -z "$ROOT" ]]; then
-    err "root must be set (in meta-repo.local.yaml)"
+    err "root must be set (in meta-repo.yaml or meta-repo.local.yaml)"
 elif [[ "$ROOT" != /* ]]; then
     err "root '$ROOT' must be an absolute path"
 elif [[ ! -d "$ROOT" ]]; then
@@ -188,7 +188,7 @@ fi
 # ---------------------------------------------------------------------------
 # Names that are taken at /workspace/<name>
 # ---------------------------------------------------------------------------
-RESERVED=$(printf '%s\n' .agents .workspace .claude)
+RESERVED=$(printf '%s\n' .workspace)
 ROOT_ENTRIES=""
 if [[ -d "$ROOT_FILES_DIR" ]]; then
     for entry in "$ROOT_FILES_DIR"/* "$ROOT_FILES_DIR"/.[!.]*; do
@@ -288,11 +288,31 @@ done
 
 # ---------------------------------------------------------------------------
 # persistent_volumes
+#   Each value is a container path, or a map with `path`, an optional
+#   `description`, and `appearsInIndex` (default false) to list it in the
+#   container's /workspace/AGENTS.md.
 # ---------------------------------------------------------------------------
 PV_NAMES=$(q '.persistent_volumes // {} | keys | .[]')
+# The container path of persistent volume $PV.
+pv_path() {
+    q '.persistent_volumes[strenv(PV)] | ((select(tag == "!!map") | .path // ""), (select(tag == "!!str")))'
+}
+PV_INDEX=""   # lines of `<path>\t<description>` for AGENTS.md
 while IFS= read -r pv; do
     [[ -n "$pv" ]] || continue
-    target=$(PV="$pv" q '.persistent_volumes[strenv(PV)] // ""')
+    target=$(PV="$pv" pv_path)
+    kind=$(PV="$pv" q '.persistent_volumes[strenv(PV)] | tag')
+    if [[ "$kind" == "!!map" ]]; then
+        in_index=$(PV="$pv" q '.persistent_volumes[strenv(PV)].appearsInIndex // false')
+        description=$(PV="$pv" q '.persistent_volumes[strenv(PV)].description // ""')
+        case "$in_index" in
+            true) PV_INDEX="$PV_INDEX${target%/}/"$'\t'"$description"$'\n' ;;
+            false) ;;
+            *) err "persistent_volumes '$pv' appearsInIndex must be true or false (got '$in_index')" ;;
+        esac
+    elif [[ "$kind" != "!!str" ]]; then
+        err "persistent_volumes '$pv' must be a container path or a map with 'path'"
+    fi
     if ! [[ "$pv" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
         err "persistent_volumes name '$pv' may only contain letters, digits, '_', '.' and '-'"
     fi
@@ -327,16 +347,31 @@ done <<< "$ENV_KEYS"
 
 # ---------------------------------------------------------------------------
 # ports
-#   Container ports (or `start-end` ranges) to publish on the host, at the
-#   same port + 10000 and bound to 127.0.0.1. Keep the list short: publishing
-#   a large range makes the container very slow to start.
+#   ports.publish: container ports (or `start-end` ranges) to publish on the
+#   host, bound to 127.0.0.1. ports.host_offset (default 10000) is added to get
+#   the host port, so containers from different checkouts can use different
+#   offsets and not clash. Keep the list short: publishing a large range makes
+#   the container very slow to start.
 # ---------------------------------------------------------------------------
 PORT_OFFSET=10000
 PORT_SPECS=""
 PORT_RANGES=""
-if [[ "$(q '.ports // [] | tag')" != "!!seq" ]]; then
-    err "ports must be a list (each entry starts with \"- \")"
+PORTS_TAG=$(q '.ports // {} | tag')
+if [[ "$PORTS_TAG" != "!!map" ]]; then
+    err "ports must be a map with 'host_offset' and 'publish', e.g.
+      ports:
+        host_offset: 10000
+        publish:
+          - 3000-3003"
+elif [[ "$(q '.ports.publish // [] | tag')" != "!!seq" ]]; then
+    err "ports.publish must be a list (each entry starts with \"- \")"
 else
+    offset=$(q '.ports.host_offset // 10000')
+    if ! [[ "$offset" =~ ^[0-9]+$ ]] || [[ $((10#$offset)) -gt 65534 ]]; then
+        err "ports.host_offset '$offset' must be a whole number from 0 to 65534"
+        offset=10000
+    fi
+    PORT_OFFSET=$((10#$offset))
     while IFS= read -r spec; do
         [[ -n "$spec" ]] || continue
         if [[ "$spec" =~ ^([0-9]+)$ ]]; then
@@ -349,13 +384,13 @@ else
         fi
         lo=$((10#$lo)); hi=$((10#$hi))
         if [[ $lo -lt 1 || $hi -gt $((65535 - PORT_OFFSET)) || $lo -gt $hi ]]; then
-            err "port '$spec' must be within 1-$((65535 - PORT_OFFSET)) (the host port is +$PORT_OFFSET), with the start of a range not after its end"
+            err "port '$spec' must be within 1-$((65535 - PORT_OFFSET)) (ports.host_offset is $PORT_OFFSET and host ports stop at 65535), with the start of a range not after its end"
             continue
         fi
         while IFS=' ' read -r olo ohi; do
             [[ -n "$olo" ]] || continue
             if [[ $lo -le $ohi && $hi -ge $olo ]]; then
-                err "port '$spec' overlaps another entry in ports"
+                err "port '$spec' overlaps another entry in ports.publish"
             fi
         done <<< "$PORT_RANGES"
         PORT_RANGES="$PORT_RANGES$lo $hi"$'\n'
@@ -364,7 +399,7 @@ else
         else
             PORT_SPECS="${PORT_SPECS}127.0.0.1:$((lo + PORT_OFFSET))-$((hi + PORT_OFFSET)):$lo-$hi"$'\n'
         fi
-    done <<< "$(q '.ports // [] | .[]')"
+    done <<< "$(q '.ports.publish // [] | .[]')"
 fi
 
 # ---------------------------------------------------------------------------
@@ -396,6 +431,51 @@ while [[ $i -lt $DOTFILE_COUNT ]]; do
         warn "dotfile '$entry' is listed twice; ignoring the duplicate"
     else
         DOTFILES_REL="$DOTFILES_REL$rel"$'\n'
+    fi
+    i=$((i + 1))
+done
+
+# ---------------------------------------------------------------------------
+# Skills
+#   Every skill in skills/{shared,third-party,personal}/.agents/skills/<name>/
+#   is mounted into each `install-skills-for` folder. Names must be unique
+#   across the three tiers. Re-run apply.sh after adding or removing a skill.
+# ---------------------------------------------------------------------------
+SKILL_TIERS="shared third-party personal"
+SKILLS=""   # lines of `<tier>/<name>`
+SKILL_NAMES=""
+for tier in $SKILL_TIERS; do
+    dir="$SCRIPT_DIR/skills/$tier/.agents/skills"
+    [[ -d "$dir" ]] || continue
+    for skill in "$dir"/*/; do
+        [[ -f "$skill/SKILL.md" ]] || continue
+        name=$(basename "$skill")
+        if printf '%s' "$SKILL_NAMES" | grep -qxF "$name"; then
+            err "skill '$name' is in more than one of skills/{shared,third-party,personal}"
+            continue
+        fi
+        SKILL_NAMES="$SKILL_NAMES$name"$'\n'
+        SKILLS="$SKILLS$tier/$name"$'\n'
+    done
+done
+
+SKILL_TARGETS=""
+SKILL_TARGET_COUNT=$(q '.["install-skills-for"] // [] | length')
+i=0
+while [[ $i -lt $SKILL_TARGET_COUNT ]]; do
+    tname=$(q ".[\"install-skills-for\"][$i].name // \"\"")
+    folder=$(q ".[\"install-skills-for\"][$i].folder // \"\"")
+    case "$folder" in
+        "~") folder=$CONTAINER_HOME ;;
+        "~/"*) folder="$CONTAINER_HOME/${folder#\~/}" ;;
+    esac
+    folder=${folder%/}
+    if [[ -z "$folder" ]]; then
+        err "install-skills-for '$tname' needs a folder"
+    elif [[ "$folder" != /* ]]; then
+        err "install-skills-for '$tname' folder '$folder' must be absolute or start with ~/"
+    else
+        SKILL_TARGETS="$SKILL_TARGETS$folder"$'\n'
     fi
     i=$((i + 1))
 done
@@ -480,9 +560,12 @@ AGENTS_TEMPLATE="$ROOT_FILES_DIR/AGENTS.md"
 AGENTS_GENERATED="$SCRIPT_DIR/.devcontainer/AGENTS.generated.md"
 USE_GENERATED_AGENTS=false
 if [[ -f "$AGENTS_TEMPLATE" ]] && grep -qF "$LAYOUT_MARKER" "$AGENTS_TEMPLATE"; then
-    # One `<path>/  # <description>` line per folder, comments aligned.
-    q -r '.folders[] | .path + "/\t" + (.description // "")' \
-        | awk -F'\t' '
+    # One `<path>/  # <description>` line per folder and per indexed
+    # persistent volume, comments aligned. Volumes under /workspace/ are shown
+    # relative to it, like the folders; others by their full path.
+    { q -r '.folders[] | .path + "/\t" + (.description // "")'
+      printf '%s' "$PV_INDEX" | sed 's|^/workspace/||'
+    } | awk -F'\t' '
             { p[NR] = $1; d[NR] = $2; if (length($1) > w) w = length($1) }
             END {
                 for (i = 1; i <= NR; i++) {
@@ -556,10 +639,21 @@ while [[ $i -lt $FOLDER_COUNT ]]; do
     i=$((i + 1))
 done
 
+# Skills, read-write so host edits show up live, in each install folder
+printf '%s' "$SKILL_TARGETS" | while IFS= read -r folder; do
+    [[ -n "$folder" ]] || continue
+    printf '%s' "$SKILLS" | while IFS= read -r skill; do
+        [[ -n "$skill" ]] && add_bind "../skills/${skill%%/*}/.agents/skills/${skill#*/}" "$folder/${skill#*/}"
+    done
+done
+if [[ -n "$SKILL_TARGETS" ]]; then
+    D="$(printf '%s' "$SKILL_TARGETS" | paste -sd: -)" gen '.services.dev.environment.META_REPO_SKILL_DIRS = strenv(D)'
+fi
+
 # persistent_volumes
 while IFS= read -r pv; do
     [[ -n "$pv" ]] || continue
-    target=$(PV="$pv" q '.persistent_volumes[strenv(PV)]')
+    target=$(PV="$pv" pv_path)
     add_volume "persist-$pv" "$target"
 done <<< "$PV_NAMES"
 
@@ -595,7 +689,7 @@ if [[ -n "$GIT_NAME" ]]; then
     echo "  git:      $GIT_NAME <$GIT_EMAIL>"
 fi
 if [[ -n "$PORT_SPECS" ]]; then
-    echo "  ports (host:container):"
+    echo "  ports (host -> container, host_offset $PORT_OFFSET):"
     printf '%s' "$PORT_SPECS" | sed -e 's/^127\.0\.0\.1:/    /' -e 's/:/ -> /'
 fi
 printf '%s' "$FOLDER_NAMES" | while IFS= read -r name; do

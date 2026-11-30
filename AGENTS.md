@@ -7,7 +7,10 @@ Read additional details in [DECISIONS.md](./DECISIONS.md)
 The structure of this repo:
 
 ```
-.agents/ # Meta repo comes with some shared skills
+skills/
+    shared/.agents/skills/       # the team's skills
+    third-party/.agents/skills/  # from `bunx skills`, with skills-lock.json
+    personal/.agents/skills/     # gitignored, per person
 .devcontainer/
     certs/ # if needed CA certs to bake into the docker image live here
     .dockerignore

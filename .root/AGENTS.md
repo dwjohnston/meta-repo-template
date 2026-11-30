@@ -8,7 +8,6 @@ one workspace (a "meta-repo"). This file is at `/workspace/AGENTS.md`.
 ```
 /workspace/
     AGENTS.md          # this file
-    .agents/skills/    # shared skills (also at /workspace/.claude/skills)
     .workspace/        # READ-ONLY: how this environment is built
         Dockerfile
         devcontainer.json

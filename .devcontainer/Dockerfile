@@ -51,7 +51,7 @@ ARG no_proxy=${BUILDTIME_NO_PROXY}
 # System packages + GitHub CLI
 # ---------------------------------------------------------------------------
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git gnupg nano python3 unzip \
+    && apt-get install -y --no-install-recommends ca-certificates curl git gnupg nano postgresql-client python3 unzip \
     && mkdir -p -m 755 /etc/apt/keyrings \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
         -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
@@ -110,6 +110,17 @@ RUN curl -fsSL https://bun.sh/install | bash
 
 # Claude Code CLI (latest at build time; it updates itself afterwards)
 RUN curl -fsSL https://claude.ai/install.sh | bash
+# Default model and effort for Claude Code, in the CLI and the VS Code extension.
+# /model and /effort still change them for a session.
+ENV ANTHROPIC_MODEL=claude-opus-5-5 CLAUDE_CODE_EFFORT_LEVEL=low
+# Claude Code skips permission prompts in every session, including `claude -p`
+# subprocesses. The container is the sandbox. Managed settings, because
+# ~/.claude is a persisted volume that would hide a file baked in there.
+USER root
+RUN mkdir -p /etc/claude-code \
+    && printf '{\n  "permissions": { "defaultMode": "bypassPermissions" },\n  "skipDangerousModePermissionPrompt": true\n}\n' \
+        > /etc/claude-code/managed-settings.json
+USER vscode
 
 # OpenAI Codex CLI (latest at build time), installed globally into the default Node
 RUN . "$NVM_DIR/nvm.sh" && npm install -g @openai/codex
@@ -123,6 +134,15 @@ RUN . "$NVM_DIR/nvm.sh" \
     && npm install -g \
         --allow-scripts=pnpm,@deepseek-ai/dsh-subprocess-local,koffi,node-pty,@google/genai,protobufjs \
         @deepseek-ai/dsh pnpm
+
+# Playwright and its Chromium (latest at build time), for headless browsing and
+# screenshots, e.g. `playwright screenshot <url> out.png`. The browser goes in
+# ~/.ms-playwright, not the default ~/.cache/ms-playwright: ~/.cache is the
+# tool-cache volume, which would hide what the image put there. A project pinned
+# to another Playwright version may need `npx playwright install chromium` for
+# its own browser build. Its system libraries are installed as root, further down.
+ENV PLAYWRIGHT_BROWSERS_PATH=/home/vscode/.ms-playwright
+RUN . "$NVM_DIR/nvm.sh" && npm install -g playwright && playwright install chromium
 
 # Fly.io CLI (latest at build time), installed to ~/.fly/bin
 RUN curl -fsSL https://fly.io/install.sh | sh
@@ -149,6 +169,11 @@ USER root
 # Also load nvm in login shells (e.g. `bash -lc`); ~/.bashrc only covers
 # interactive shells.
 RUN printf 'export NVM_DIR="%s"\n[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"\n' "$NVM_DIR" > /etc/profile.d/nvm.sh
+
+# The system libraries and fonts Playwright's Chromium needs. Needs root, so it's
+# here rather than next to the browser install above.
+RUN PATH="$NVM_DIR/default-node/bin:$PATH" playwright install-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod 755 /usr/local/bin/docker-entrypoint.sh

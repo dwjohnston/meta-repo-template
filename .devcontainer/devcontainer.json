@@ -26,7 +26,7 @@
   "remoteEnv": {
     "SSH_AUTH_SOCK": null,
     "GIT_ASKPASS": null,
-    "SSH_ASKPASS": null
+    "SSH_ASKPASS": null,
   },
   "customizations": {
     "vscode": {
@@ -46,6 +46,9 @@
         // Prevent VS Code from injecting Git authentication into terminals.
         // https://github.com/microsoft/vscode/blob/main/extensions/git/package.json#L3941
         "git.terminalAuthentication": false,
+        // Don't make VS Code the Git editor for Git commands run in terminals.
+        // https://github.com/microsoft/vscode/blob/main/extensions/git/package.json
+        "git.terminalGitEditor": false,
         // Don't auto-forward ports; compose.yaml publishes the ones we want.
         "remote.autoForwardPorts": false,
         "remote.restoreForwardedPorts": false,
@@ -53,14 +56,17 @@
         "chat.defaultModel": "Claude Sonnet 5.5 (copilot)",
         "chat.defaultConfiguration": {
           "approvals": "allowAll"
-        }
+        },
+        // Let Cmd+N / Ctrl+N start a new Claude Code conversation.
+        "claudeCode.enableNewConversationShortcut": true
       },
       "extensions": [
         "anthropic.claude-code",
         "eamodio.gitlens",
         "GitHub.copilot",
         "GitHub.copilot-chat",
-        "openai.chatgpt"
+        "openai.chatgpt",
+        "oxc.oxc-vscode"
       ]
     }
   }

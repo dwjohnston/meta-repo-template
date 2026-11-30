@@ -1,182 +1,109 @@
 # meta-repo template
 
-Open several repositories together in one dev container, with Docker-in-Docker,
-Node (nvm), bun, gh and the Claude Code CLI preinstalled. Agent conversations
-(Claude Code, Copilot / VS Code chat) survive container rebuilds.
+A template for a meta repo dev container. 
 
-Inside the container:
+
+Inside the container you get a file structure like this 
 
 ```
-/workspace/
+/workspace/ 👈 starting directory when you open the container
     AGENTS.md / CLAUDE.md   # instructions for agents (from .root/)
-    .agents/skills/         # shared skills (also at /workspace/.claude/skills)
     .workspace/             # read-only Dockerfile, devcontainer.json, compose.yaml
     foo/                    # your repos
     bar/
     meta-repo-template/     # this repo, only with ./apply.sh --admin
+~/.claude/skills/<name>/    # every skill, per `insta  - A hidden file appears empty and read-only, a hidden directory empty. The host files are untouched.ll-skills-for`
+~/.copilot/skills/<name>/
 ```
 
-## Setting up for a team (once)
+## Skills
 
-Fork this template, then edit and commit:
+Skills in the `./skills` folder are installed as _user skills_ inside the container (ie. globally available). 
 
-- `meta-repo.yaml`: `metarepo_id`, the `folders` (repos) everyone works on,
-  `separate_mounts`, `persistent_volumes`, `ports` and the `env` keys the
-  container needs.
-- `.devcontainer/Dockerfile`: extra tools. Uncomment the certs block if you
-  need corporate CA certificates (put `.crt` files in `.devcontainer/certs/`).
-- `.root/AGENTS.md` and `.agents/skills/`: instructions and skills for agents.
+You can still install skills in your projects per normal. 
 
-## Using it (each person)
+Skills are separated into three tiers: 
 
-Requirements: Docker, VS Code with the Dev Containers extension, and
-[mikefarah/yq](https://github.com/mikefarah/yq#install) v4 (`brew install yq`).
+- Versioned third party skills 
+- Skills that are versioned specifically as part of this project
+- Skills that are personal to the user and are git ignored. 
 
-1. Clone your repos into one folder, e.g. `~/git-workspace/foo`, `~/git-workspace/bar`.
-2. Create your local config:
 
-   ```bash
-   cp meta-repo.local.yaml.template meta-repo.local.yaml
-   ```
 
-   Set `root`, values for each `env` key, and any proxies. Optionally set `git`
-   name and email if commits inside the container should be attributed to
-   something other than your host `.gitconfig`.
-3. Generate the Compose config:
+## Configuration Files
 
-   ```bash
-   ./apply.sh           # or ./apply.sh --admin to also mount this repo
-   ```
+There are two config files: 
 
-4. Open this folder in VS Code and run **Dev Containers: Reopen in Container**.
+- meta-repo.yaml 
+- meta-repo.local.yaml  (gitignored)
+
+Both can be identical - the configs are merged. Put personal settings or things that are changing frequently the meta-repo.local.yaml
+
+## Getting started
+
+You need:
+
+- Docker 
+- The [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)
+- yq (`brew install yq`)
+
+- Clone repo
+- Copy the meta-repo.local.yaml.template to `meta-repo.local.yaml` and populate
+  - folders
+  - env 
+
+Then run 
+
+```bash
+./apply.sh
+```
+
+Then Cmd+Shift+P: "Dev Containers: Open Folder in Container" and select this project.
+
 
 After changing `meta-repo.yaml`, `meta-repo.local.yaml` or the Dockerfile,
 re-run `./apply.sh` and **Dev Containers: Rebuild Container**. Changes to
-`.agents/` and `.root/` files show up live.
+skill and `.root/` files show up live; adding or removing a skill needs `./apply.sh`.
 
-## Agent skills
+## Configuration Reference
 
-Skills come from [dwjohnston/agent-skills](https://github.com/dwjohnston/agent-skills)
-and are tracked in `skills-lock.json`:
+See [CONFIGURATION_REFERENCE.md](./CONFIGURATION_REFERENCE.md)
 
-```bash
-make skills-add      # bunx skills add dwjohnston/agent-skills
-make skills-update   # bunx skills update
-```
+## Additional Configuration / How tos
 
-## Configuration
+### Install new tools for your container
 
-| `meta-repo.yaml` (committed) | `meta-repo.local.yaml` (gitignored) |
-|---|---|
-| `metarepo_id`, `metarepo_suffix` | `root` (host path) |
-| `folders`, `separate_mounts`, `ignore` | `env` values |
-| `persistent_volumes`, `ports` | `proxy` |
-| `env` keys | `dotfiles` |
-| | extra personal `folders` |
+- Add them to the [Dockerfile](.devcontainer/Dockerfile)
 
-The local file overrides the shared one. `folders` are combined, matched on
-`path`. `git` (the commit identity) can go in either file; the local file wins,
-so a team default in `meta-repo.yaml` is overridable per person. Each folder is mounted at `/workspace/<folder name>`, so folder names
-must be unique.
+### Configure your VS Code settings
 
-### Hiding files (`ignore`)
+- Edit the [devcontainer.json](.devcontainer/devcontainer.json)
 
-List glob patterns under a folder's `ignore` to keep files such as secrets out
-of the container:
+## Working with a corporate proxy 
 
-```yaml
-folders:
-  - path: "foo"
-    ignore:
-      - .env*            # no `/`: matches the name at any depth
-      - config/**/*.pem  # with `/`: matched from the folder root
-      - secrets/         # trailing `/`: directories only
-```
+1. Set the proxy in `meta-repo.local.yaml`
+   - `buildtime` is for building the image: apt, curl, installers. It isn't kept in the image.
+   - `runtime` is for the container: npm, gh, claude.
+   - e.g.
+     ```yaml
+     proxy:
+       buildtime:
+         http_proxy: "http://proxy.example.com:8080"
+         https_proxy: "http://proxy.example.com:8080"
+         no_proxy: "localhost,127.0.0.1"
+       runtime:
+         http_proxy: "http://proxy.example.com:8080"
+         https_proxy: "http://proxy.example.com:8080"
+         no_proxy: "localhost,127.0.0.1"
+     ```
+2. If the proxy inspects TLS, trust its CA certificate
+   - Put the PEM certificates, as `.crt` files, in `.devcontainer/certs/`.
+   - Uncomment the "Custom CA certificates" blocks in `.devcontainer/Dockerfile`.
+     - The second block points Node, Python and curl at the system store, since they don't use it by default.
+3. Run `./apply.sh`, then **Dev Containers: Rebuild Container**.
 
-In the container a matched file appears empty and read-only, and a matched
-directory appears empty. The host files are untouched. `.git` and
-`separate_mounts` are never searched.
+Your host's proxy settings aren't picked up: set them here even if your Mac already has them.
 
-Patterns are expanded when `./apply.sh` runs, so a file created later is
-**not** hidden until you re-run `./apply.sh` and rebuild. `apply.sh` lists
-everything it hid.
-
-### Environment variables and secrets
-
-`env` values may reference host environment variables (`$VAR` / `${VAR}`).
-`apply.sh` writes them unexpanded and Compose resolves them when the container
-starts, so secrets aren't written to disk. They are read from the environment
-of the process that starts the container. On macOS, VS Code launched from the
-Dock may not see variables exported in your shell profile: launch it with
-`code .` from a terminal. Use `$$` for a literal `$`.
-
-### Dotfiles
-
-List files or directories under your host home in `meta-repo.local.yaml` to
-bring your aliases and shell setup into the container:
-
-```yaml
-dotfiles:
-  - ~/git-workspace/dotfiles/aliases
-  - ~/.my-functions
-```
-
-Each is bind-mounted **read-only** at the same path under `/home/vscode`.
-Missing entries are skipped with a warning. Edits on the host show up live.
-
-Every listed **file** is also sourced, in order, by the image's `~/.bashrc` and
-`~/.zshrc` (via `META_REPO_DOTFILES`, set by `apply.sh`). Directories are
-mounted but not sourced. Source the same files from your host `.zshrc` too.
-Paths must not contain `:`. Don't mount a whole `.zshrc`/`.bashrc`: it would
-replace the image's own (which sets up nvm) and usually contains macOS paths
-and secrets. VS Code already copies your host `.gitconfig` into the container.
-Don't list files containing secrets: everything mounted is readable in the
-container. Changing the list needs `./apply.sh` and a container rebuild.
-
-### Ports
-
-`ports` lists container ports, or `start-end` ranges, to reach from the host.
-Each is published on `127.0.0.1` at the same port + 10000:
-
-```yaml
-ports:
-  - 3000-3003   # http://localhost:13000-13003
-  - 5173        # http://localhost:15173
-```
-
-Servers must listen on `0.0.0.0` inside the container. Keep the list short:
-publishing a large range makes the container very slow to start. Setting
-`ports` in `meta-repo.local.yaml` replaces the shared list.
-
-### Proxies
-
-`proxy.buildtime` is used only while building the image (it is not kept in the
-image). `proxy.runtime` becomes `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` (and
-lowercase) in the container. Either can be left empty. Neither is picked up
-automatically from your host.
-
-### Volumes
-
-Volumes are named `<metarepo_id>-<metarepo_suffix>-…`, so different meta-repos
-and different checkouts of the same one never share them:
-
-- `separate_mounts`: `<project>-folder-<folder>-<mount>`, e.g. `node_modules`
-  kept off the host.
-- `persistent_volumes`: `<project>-persist-<name>`.
-- Agent state: `<project>-claude` (`~/.claude`, including `.claude.json`),
-  `<project>-dsh` (`~/.dsh`, including session and diagnostic logs),
-  `<project>-copilot` (`~/.copilot`), `<project>-vscode-agent-sessions` and
-  `<project>-vscode-global-storage` (under `~/.vscode-server/data`).
-
-Here `<project>` is the Compose project name, `<metarepo_id>-<suffix>`. The
-suffix is `metarepo_suffix` when you set it, and a hash of the checkout's path
-when you don't — so a second clone or worktree gets its own volumes with no
-configuration. The hash follows the path, so **moving the directory changes the
-name** and leaves the old volumes behind; set `metarepo_suffix` to pin it if you
-move.
-
-To start completely fresh, remove the container and then the volumes:
-`docker volume ls --filter name=<metarepo_id>-<suffix>-`.
 
 ## Host platforms
 
@@ -199,7 +126,7 @@ Consider the ways such a template might want to be used:
 1. As a general container for a single person for multiple repos, whether related or not
 2. As a single repo container for some work, to be version controlled 
 3. A shared project container for an entire team 
-  - Needs .gitignored individual mappings for things like file paths, environment variables 
+
 
 _This started out as 3. but I'm moving it back to 1+2._
 
@@ -222,10 +149,3 @@ I've got it working:
 - provide GITHUB_TOKEN as an env var
 - It is expected to work for _all_ repos. 
 
-
-
-
-## Short comings 
-
-
-- Ignore globs will be lost. 

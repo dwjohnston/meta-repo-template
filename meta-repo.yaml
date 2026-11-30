@@ -4,6 +4,10 @@
 # meta-repo.local.yaml. Copy meta-repo.local.yaml.template to get started.
 # After changing either file, run ./apply.sh and rebuild the container.
 
+# ===========================================================================
+# Identity
+# ===========================================================================
+
 # The human part of the Compose project name and the prefix on all volume names.
 # Lowercase letters, digits, - and _.
 metarepo_id: "meta-repo-template"
@@ -16,16 +20,15 @@ metarepo_id: "meta-repo-template"
 # the team, or in meta-repo.local.yaml for one checkout; the local file wins.
 #metarepo_suffix: "1234"
 
-# Optional. Who commits made inside the container are attributed to, as if
-# `git config --global user.name` and `user.email` had been run. This overrides
-# the host .gitconfig that VS Code copies in, which is the point when the
-# container commits as an agent or bot account rather than as you. Set both keys
-# or neither. Put it here to set it for the whole team, or in
-# meta-repo.local.yaml for one person; the local file wins.
-git:
-  name: "blacksheep-bot"
-  email: "bot@blacksheepcode.com"
-# Folders under each person's `root` (set in meta-repo.local.yaml) that make up
+# ===========================================================================
+# Repos
+# ===========================================================================
+
+# The host folder your repos live in. `~` is expanded.
+# Per person: set it in meta-repo.local.yaml.
+root: "~/git-workspace"
+
+# Folders under `root` that make up
 # the meta-repo. Each is mounted at /workspace/<folder name>.
 #
 # separate_mounts are paths inside the folder that get a named volume instead
@@ -40,46 +43,80 @@ git:
 #
 # description is optional. It is written next to the folder in the container's
 # /workspace/AGENTS.md, so agents know what each folder is for.
-folders:
-  - path: "agent-skills"
-  - path: "blacksheepcode"
-    description: Description here 
-    separate_mounts:
-      - node_modules
-  - path: "pa"
-    description: Personal assistant notes and project tracking
-  - path: "claude-workspace"
-  - path: "thunderjar"
-    description: The thunderjar implementation
-    separate_mounts:
-      - node_modules
-  - path: "dotfiles"
-  - path: "ai-experiments"
-  - path: "thunderjar-evaluation-sandbox"
 
+# ===========================================================================
+# Your shell
+# ===========================================================================
 
+# `dotfiles` are personal: set them in meta-repo.local.yaml.
 
+# ===========================================================================
+# Environment
+# ===========================================================================
 
-# Container ports to reach from the host. Each entry is a port or a
-# `start-end` range, published on 127.0.0.1 at the same port + 10000,
-# e.g. 5173 -> http://localhost:15173. Servers must listen on 0.0.0.0 inside
-# the container. Keep the list short: publishing a large range makes the
-# container very slow to start. Set `ports` in meta-repo.local.yaml to replace
-# this list for one person.
-ports:
-  - 3000-3003
-  - 8000-8003
-  - 4173
-  - 5173
+# `env` values and `proxy` are usually personal: set them in
+# meta-repo.local.yaml.
+
+# Optional. Who commits made inside the container are attributed to, as if
+# `git config --global user.name` and `user.email` had been run. This overrides
+# the host .gitconfig that VS Code copies in, which is the point when the
+# container commits as an agent or bot account rather than as you. Set both keys
+# or neither. Put it here to set it for the whole team, or in
+# meta-repo.local.yaml for one person; the local file wins.
+git:
+  name: "blacksheep-bot"
+  email: "bot@blacksheepcode.com"
+
+# ===========================================================================
+# Storage
+# ===========================================================================
 
 # Container directories kept across rebuilds, so tools don't need to be
-# reinstalled each time. <volume name>: <container path>
+# reinstalled each time. <volume name>: <container path>, or a map:
+#
+#   path            the container path
+#   description     optional, written next to it in /workspace/AGENTS.md
+#   appearsInIndex  optional, default false. List it in /workspace/AGENTS.md
 persistent_volumes:
   tool-cache: /home/vscode/.cache
-  persist: /workspace/persistence
+  persist:
+    path: /workspace/persistence
+    appearsInIndex: true
+    description: Kept across container rebuilds
+  worktrees:
+    path: /workspace/worktrees
+    appearsInIndex: true
+    description: Git worktrees, kept across container rebuilds
 
-# Environment variables the container expects. Declare the keys here and leave
-# the values empty; each person sets the values in meta-repo.local.yaml.
-env:
-  THUNDERJAR_TRY_JS_DIR: /workspace/tj-js
-  THUNDERJAR_TRY_NON_JS_DIR: /workspace/tj-nojs
+# ===========================================================================
+# Skills
+# ===========================================================================
+
+# Where in the container skills are installed. Every skill from
+# skills/{shared,third-party,personal}/.agents/skills/ is mounted into each
+# folder. `~` is the container user's home.
+install-skills-for:
+  - name: claude
+    folder: ~/.claude/skills
+  - name: copilot
+    folder: ~/.copilot/skills
+
+# ===========================================================================
+# Networking
+# ===========================================================================
+
+# Container ports to reach from the host. Each `publish` entry is a port or a
+# `start-end` range, published on 127.0.0.1 at port + host_offset,
+# e.g. 5173 -> http://localhost:15173. Servers must listen on 0.0.0.0 inside
+# the container. Keep the list short: publishing a large range makes the
+# container very slow to start.
+# To run several containers at once, give each checkout its own host_offset
+# in meta-repo.local.yaml (e.g. 20000) so their host ports don't clash.
+# A `publish` list in meta-repo.local.yaml replaces this one.
+ports:
+  host_offset: 10000
+  publish:
+    - 3000-3003
+    - 8000-8003
+    - 4173
+    - 5173
