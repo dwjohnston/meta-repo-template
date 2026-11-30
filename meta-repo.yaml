@@ -63,9 +63,9 @@ root: "~/git-workspace"
 # container commits as an agent or bot account rather than as you. Set both keys
 # or neither. Put it here to set it for the whole team, or in
 # meta-repo.local.yaml for one person; the local file wins.
-git:
-  name: "blacksheep-bot"
-  email: "bot@blacksheepcode.com"
+# git:
+#   name: "blacksheep-bot"
+#   email: "bot@blacksheepcode.com"
 
 # ===========================================================================
 # Storage
@@ -114,9 +114,9 @@ install-skills-for:
 # in meta-repo.local.yaml (e.g. 20000) so their host ports don't clash.
 # A `publish` list in meta-repo.local.yaml replaces this one.
 ports:
-  host_offset: 10000
-  publish:
-    - 3000-3003
-    - 8000-8003
-    - 4173
-    - 5173
+  # host_offset: 10000
+  # publish:
+  #   - 3000-3003
+  #   - 8000-8003
+  #   - 4173
+  #   - 5173

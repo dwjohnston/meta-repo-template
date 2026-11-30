@@ -9,14 +9,27 @@
 # `~` is expanded.
 # root: "~/git-workspace"
 
-# Optional. Commit identity inside the container, as if `git config --global
-# user.name` and `user.email` had been run. Overrides the host .gitconfig VS Code
-# copies in, so this is how an agent or bot account commits as itself. Set both
-# keys or neither. Also allowed in meta-repo.yaml for a team-wide default; this
-# file wins.
-# git:
-#   name: "Some Agent"
-#   email: "agent@example.com"
+# Optional extra folders just for you, same format as in meta-repo.yaml.
+# folders:
+#   - path: "my-scratch-repo"
+#     separate_mounts:
+#       - node_modules
+#     ignore:
+#       - .env*
+
+
+# Optional dotfiles to bring into the container (aliases, prompt, git config...).
+# Files or directories under your host home, mounted read-only at the same path
+# in the container's home (/home/vscode). Missing ones are skipped with a
+# warning. Every listed file is also sourced by the image's bash and zsh, in
+# order, so list your portable alias/function files here (and `source` them
+# from your host rc file).
+# Avoid mounting a whole .zshrc/.bashrc: it replaces the image's own, which sets
+# up nvm, and usually has macOS paths and secrets. VS Code already copies your
+# host .gitconfig. Don't list files containing secrets. Paths must not contain ":".
+# dotfiles:
+#   - ~/.aliases
+#   - ~/git-workspace/dotfiles/aliases
 
 # Values for the env keys declared in meta-repo.yaml. Every declared key needs
 # a value.
@@ -26,6 +39,18 @@
 # get written to compose.local.yaml. Write `$$` for a literal `$`.
 env:
   SOME_API_KEY: $I_CAN_REFERENCE_ENV_VARS
+
+
+# Optional. Commit identity inside the container, as if `git config --global
+# user.name` and `user.email` had been run. Overrides the host .gitconfig VS Code
+# copies in, so this is how an agent or bot account commits as itself. Set both
+# keys or neither. Also allowed in meta-repo.yaml for a team-wide default; this
+# file wins.
+# git:
+#   name: "Some Agent"
+#   email: "agent@example.com"
+
+
 
 # Optional proxies. Leave a value empty (or delete it) for no proxy.
 # Build-time and runtime are separate because they can differ.
@@ -42,29 +67,9 @@ proxy:
     https_proxy: ""
     no_proxy: ""
 
-# Optional dotfiles to bring into the container (aliases, prompt, git config...).
-# Files or directories under your host home, mounted read-only at the same path
-# in the container's home (/home/vscode). Missing ones are skipped with a
-# warning. Every listed file is also sourced by the image's bash and zsh, in
-# order, so list your portable alias/function files here (and `source` them
-# from your host rc file).
-# Avoid mounting a whole .zshrc/.bashrc: it replaces the image's own, which sets
-# up nvm, and usually has macOS paths and secrets. VS Code already copies your
-# host .gitconfig. Don't list files containing secrets. Paths must not contain ":".
-# dotfiles:
-#   - ~/.aliases
-#   - ~/git-workspace/dotfiles/aliases
-
 # Optional. Host port offset for this checkout. Container port 5173 is
 # published at 5173 + host_offset. Give each checkout you run at the same time
 # a different offset so their host ports don't clash.
 # ports:
 #   host_offset: 20000
 
-# Optional extra folders just for you, same format as in meta-repo.yaml.
-# folders:
-#   - path: "my-scratch-repo"
-#     separate_mounts:
-#       - node_modules
-#     ignore:
-#       - .env*
