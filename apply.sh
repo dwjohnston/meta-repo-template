@@ -403,6 +403,35 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# infisical
+#   Optional. infisical.enabled runs a self-hosted Infisical (secrets manager)
+#   beside the dev container, from .devcontainer/infisical/compose.yaml. Its
+#   web UI is published on 127.0.0.1:<host_port>, default 8080 + host_offset.
+# ---------------------------------------------------------------------------
+INFISICAL_DIR="$SCRIPT_DIR/.devcontainer/infisical"
+INFISICAL_ENABLED=$(q '.infisical.enabled // false')
+INFISICAL_PORT=""
+case "$INFISICAL_ENABLED" in
+    true|false) ;;
+    *) err "infisical.enabled must be true or false (got '$INFISICAL_ENABLED')"; INFISICAL_ENABLED=false ;;
+esac
+if [[ "$INFISICAL_ENABLED" == true ]]; then
+    [[ -f "$INFISICAL_DIR/compose.yaml" ]] || err "infisical is enabled but $INFISICAL_DIR/compose.yaml is missing"
+    INFISICAL_PORT=$(q ".infisical.host_port // $((8080 + PORT_OFFSET))")
+    if ! [[ "$INFISICAL_PORT" =~ ^[0-9]+$ ]] || [[ $((10#$INFISICAL_PORT)) -lt 1 || $((10#$INFISICAL_PORT)) -gt 65535 ]]; then
+        err "infisical.host_port '$INFISICAL_PORT' must be a port number from 1 to 65535"
+    else
+        INFISICAL_PORT=$((10#$INFISICAL_PORT))
+        while IFS=' ' read -r olo ohi; do
+            [[ -n "$olo" ]] || continue
+            if [[ $INFISICAL_PORT -ge $((olo + PORT_OFFSET)) && $INFISICAL_PORT -le $((ohi + PORT_OFFSET)) ]]; then
+                err "infisical's host port $INFISICAL_PORT is also used by ports.publish; set infisical.host_port to another port"
+            fi
+        done <<< "$PORT_RANGES"
+    fi
+fi
+
+# ---------------------------------------------------------------------------
 # dotfiles (personal, from meta-repo.local.yaml)
 # Each entry is a file or directory under your host home directory. It is
 # mounted read-only at the same path under the container user's home.
@@ -553,13 +582,27 @@ add_volume() {
     VOLUME_PATHS="${VOLUME_PATHS:+$VOLUME_PATHS:}$target"
 }
 
-# .root/AGENTS.md may hold a marker line where the folder listing goes. Render
-# it from the merged config into a generated file, and mount that instead.
+# .root/AGENTS.md may hold marker lines: one where the folder listing goes, and
+# one where the secrets instructions go (empty unless infisical is enabled).
+# Render them from the merged config into a generated file, and mount that
+# instead.
 LAYOUT_MARKER="<!-- meta-repo:folders -->"
+SECRETS_MARKER="<!-- meta-repo:secrets -->"
 AGENTS_TEMPLATE="$ROOT_FILES_DIR/AGENTS.md"
 AGENTS_GENERATED="$SCRIPT_DIR/.devcontainer/AGENTS.generated.md"
 USE_GENERATED_AGENTS=false
-if [[ -f "$AGENTS_TEMPLATE" ]] && grep -qF "$LAYOUT_MARKER" "$AGENTS_TEMPLATE"; then
+# Replace the line containing marker $1 in $AGENTS_GENERATED with file $2.
+replace_marker() {
+    awk -v marker="$1" -v src="$2" '
+        index($0, marker) { while ((getline line < src) > 0) print line; next }
+        { print }
+    ' "$AGENTS_GENERATED" > "$TMP_DIR/agents.tmp" && mv "$TMP_DIR/agents.tmp" "$AGENTS_GENERATED"
+}
+if [[ -f "$AGENTS_TEMPLATE" ]] && grep -qF -e "$LAYOUT_MARKER" -e "$SECRETS_MARKER" "$AGENTS_TEMPLATE"; then
+    cp "$AGENTS_TEMPLATE" "$AGENTS_GENERATED"
+    USE_GENERATED_AGENTS=true
+fi
+if $USE_GENERATED_AGENTS && grep -qF "$LAYOUT_MARKER" "$AGENTS_TEMPLATE"; then
     # One `<path>/  # <description>` line per folder, per indexed persistent
     # volume and, in admin mode, for this repo, under a heading for each kind
     # (omitted when empty). Comments are aligned. Volumes under /workspace/ are
@@ -580,13 +623,16 @@ if [[ -f "$AGENTS_TEMPLATE" ]] && grep -qF "$LAYOUT_MARKER" "$AGENTS_TEMPLATE"; 
                 }
             }' > "$TMP_DIR/folder-listing.txt" \
         || die "could not render the folder listing"
-    awk -v marker="$LAYOUT_MARKER" '
-        FNR == NR { listing = listing $0 "\n"; next }
-        index($0, marker) { printf "%s", listing; next }
-        { print }
-    ' "$TMP_DIR/folder-listing.txt" "$AGENTS_TEMPLATE" > "$AGENTS_GENERATED" \
+    replace_marker "$LAYOUT_MARKER" "$TMP_DIR/folder-listing.txt" \
         || die "could not render AGENTS.md"
-    USE_GENERATED_AGENTS=true
+fi
+if $USE_GENERATED_AGENTS; then
+    : > "$TMP_DIR/secrets.md"
+    if [[ "$INFISICAL_ENABLED" == true && -f "$INFISICAL_DIR/AGENTS.md" ]]; then
+        cp "$INFISICAL_DIR/AGENTS.md" "$TMP_DIR/secrets.md"
+    fi
+    replace_marker "$SECRETS_MARKER" "$TMP_DIR/secrets.md" \
+        || die "could not render AGENTS.md"
 fi
 
 # Files from .root/ live in /workspace/
@@ -663,6 +709,20 @@ while IFS= read -r pv; do
     add_volume "persist-$pv" "$target"
 done <<< "$PV_NAMES"
 
+# infisical: merge its services, volumes and network in, publish the UI, and
+# point the dev container's infisical CLI at it.
+if [[ "$INFISICAL_ENABLED" == true ]]; then
+    F="$INFISICAL_DIR/compose.yaml" gen '. *= load(strenv(F))'
+    for key in $(yq '.volumes // {} | keys | .[]' "$INFISICAL_DIR/compose.yaml"); do
+        K="$key" N="$PROJECT_NAME-$key" gen '.volumes[strenv(K)] = {"name": strenv(N)}'
+    done
+    P="127.0.0.1:$INFISICAL_PORT:8080" gen '.services.infisical.ports = [strenv(P)]'
+    U="http://localhost:$INFISICAL_PORT" gen '.services.infisical.environment.SITE_URL = strenv(U)'
+    gen '.services.dev.environment.INFISICAL_API_URL = "http://infisical:8080/api"'
+    # The CLI's login and config, kept across rebuilds.
+    add_volume "infisical-cli" "$CONTAINER_HOME/.infisical"
+fi
+
 # Tell the entrypoint which volume roots need their ownership fixed.
 P="$VOLUME_PATHS" gen '.services.dev.environment.META_REPO_VOLUME_PATHS = strenv(P)'
 
@@ -671,8 +731,9 @@ if $ADMIN; then
     add_bind ".." "/workspace/$REPO_NAME"
 fi
 
-# Key order: name, services, volumes
-gen '{"name": .name, "services": .services, "volumes": .volumes}'
+# Key order: name, services, volumes, networks (only when there are any)
+gen '{"name": .name, "services": .services, "volumes": .volumes, "networks": .networks}'
+gen 'del(.networks | select(. == null))'
 gen '. head_comment = "GENERATED by apply.sh from meta-repo.yaml + meta-repo.local.yaml. Do not edit:\nchanges will be overwritten. Contains host paths, so it is gitignored and\nnot exposed in /workspace/.workspace.\nMode: '"$( $ADMIN && echo admin || echo standard )"'"'
 
 mv "$GEN" "$OUT"
@@ -693,6 +754,9 @@ if [[ "$SUFFIX_SOURCE" != metarepo_suffix ]]; then
 fi
 if [[ -n "$GIT_NAME" ]]; then
     echo "  git:      $GIT_NAME <$GIT_EMAIL>"
+fi
+if [[ "$INFISICAL_ENABLED" == true ]]; then
+    echo "  infisical: http://localhost:$INFISICAL_PORT (http://infisical:8080 in the container)"
 fi
 if [[ -n "$PORT_SPECS" ]]; then
     echo "  ports (host -> container, host_offset $PORT_OFFSET):"

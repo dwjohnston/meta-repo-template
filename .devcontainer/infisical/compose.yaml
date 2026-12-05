@@ -1,0 +1,110 @@
+# Infisical, a self-hosted, open-source secrets manager, running beside the dev
+# container. Only used when `infisical.enabled: true` in meta-repo.yaml or
+# meta-repo.local.yaml: ./apply.sh then merges this file into
+# compose.local.yaml and fills in the host port and SITE_URL.
+#
+#   infisical          The API and web UI. Reachable from the dev container at
+#                      http://infisical:8080, and from the host browser at
+#                      http://localhost:<infisical.host_port>.
+#   infisical-db       Postgres. Holds the secrets, encrypted with ENCRYPTION_KEY.
+#   infisical-redis    Cache and job queues. Nothing in it needs to survive.
+#   infisical-keys     One-shot: generates ENCRYPTION_KEY, AUTH_SECRET and the
+#                      database password into the infisical-keys volume the
+#                      first time, then exits.
+#
+# Postgres and Redis are only on the internal `infisical-backend` network. The
+# dev container (and so the agent) can reach the Infisical API, which checks
+# its credentials, but never the database or the keys.
+#
+# The secrets survive rebuilds: they live in the infisical-db volume, and the
+# key that decrypts them in the infisical-keys volume. Deleting infisical-keys
+# makes infisical-db unreadable, so treat the two as a pair.
+services:
+  infisical-keys:
+    image: infisical/infisical:v0.167.23
+    user: "0"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        cd /keys
+        umask 077
+        [ -s encryption_key ] || openssl rand -hex 16 > encryption_key
+        [ -s auth_secret ] || openssl rand -base64 32 > auth_secret
+        [ -s db_password ] || openssl rand -hex 24 > db_password
+        # Readable by Infisical (uid 1001) and Postgres (uid 70 in the alpine image).
+        chmod 0444 encryption_key auth_secret db_password
+    volumes:
+      - infisical-keys:/keys
+    network_mode: none
+    restart: "no"
+
+  infisical-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: infisical
+      POSTGRES_DB: infisical
+      POSTGRES_PASSWORD_FILE: /keys/db_password
+    volumes:
+      - infisical-db:/var/lib/postgresql/data
+      - infisical-keys:/keys:ro
+    networks: [infisical-backend]
+    depends_on:
+      infisical-keys:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U infisical -d infisical"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  infisical-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks: [infisical-backend]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  infisical:
+    image: infisical/infisical:v0.167.23
+    restart: unless-stopped
+    # Read the generated secrets from the keys volume, then start Infisical as
+    # its image would. It runs the database migrations itself on start-up.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        ENCRYPTION_KEY=$$(cat /keys/encryption_key)
+        AUTH_SECRET=$$(cat /keys/auth_secret)
+        DB_CONNECTION_URI="postgres://infisical:$$(cat /keys/db_password)@infisical-db:5432/infisical"
+        export ENCRYPTION_KEY AUTH_SECRET DB_CONNECTION_URI
+        exec docker-entrypoint.sh ./standalone-entrypoint.sh
+    environment:
+      REDIS_URL: redis://infisical-redis:6379
+      TELEMETRY_ENABLED: "false"
+      # SITE_URL (the URL your browser uses) is set by apply.sh.
+    volumes:
+      - infisical-keys:/keys:ro
+    # Ports are published by apply.sh (127.0.0.1 only).
+    networks: [default, infisical-backend]
+    depends_on:
+      infisical-db:
+        condition: service_healthy
+      infisical-redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:8080/api/status').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 30
+
+volumes:
+  infisical-db:
+  infisical-keys:
+
+networks:
+  infisical-backend:
+    internal: true

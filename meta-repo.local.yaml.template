@@ -39,6 +39,11 @@
 # get written to compose.local.yaml. Write `$$` for a literal `$`.
 env:
   SOME_API_KEY: $I_CAN_REFERENCE_ENV_VARS
+  # With infisical enabled: the machine identity agents log in as, and the
+  # project they read. See README.md "Secrets with Infisical".
+  # INFISICAL_UNIVERSAL_AUTH_CLIENT_ID: $INFISICAL_CLIENT_ID
+  # INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET: $INFISICAL_CLIENT_SECRET
+  # INFISICAL_PROJECT_ID: "your-project-id"
 
 
 # Optional. Commit identity inside the container, as if `git config --global
@@ -66,6 +71,12 @@ proxy:
     http_proxy: ""
     https_proxy: ""
     no_proxy: ""
+
+# Optional. Turn on the Infisical secrets manager just for you, or move its
+# host port. Overrides meta-repo.yaml.
+# infisical:
+#   enabled: true
+#   host_port: 28080
 
 # Optional. Host port offset for this checkout. Container port 5173 is
 # published at 5173 + host_offset. Give each checkout you run at the same time
