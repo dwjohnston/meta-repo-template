@@ -31,6 +31,7 @@ user (which file, what to add) instead of making it.
 | Keep a cache across rebuilds | `meta-repo.yaml` → `persistent_volumes` |
 | New env var for everyone | `meta-repo.yaml` → `env` (key only) **and** `meta-repo.local.yaml.template` (example value) |
 | A person's own values (host root, secrets, proxies, extra repos) | `meta-repo.local.yaml` (gitignored, per person) |
+| Run the OpenBao secrets manager | `meta-repo.yaml` or `meta-repo.local.yaml` → `openbao.enabled`; setup in `.devcontainer/openbao/` (`init.hcl` only applies to a fresh instance) |
 | New tool in the image | `.devcontainer/Dockerfile` |
 | VS Code extensions, dev container features | `.devcontainer/devcontainer.json` |
 | Corporate CA certs | `.devcontainer/certs/*.crt` and uncomment the block in the Dockerfile |

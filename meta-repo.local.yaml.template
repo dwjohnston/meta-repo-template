@@ -67,6 +67,12 @@ proxy:
     https_proxy: ""
     no_proxy: ""
 
+# Optional. Turn on the OpenBao secrets manager just for you, or move its host
+# port. Overrides meta-repo.yaml.
+# openbao:
+#   enabled: true
+#   host_port: 28200
+
 # Optional. Host port offset for this checkout. Container port 5173 is
 # published at 5173 + host_offset. Give each checkout you run at the same time
 # a different offset so their host ports don't clash.

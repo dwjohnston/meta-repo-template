@@ -105,6 +105,88 @@ See [CONFIGURATION_REFERENCE.md](./CONFIGURATION_REFERENCE.md)
 Your host's proxy settings aren't picked up: set them here even if your Mac already has them.
 
 
+## Secrets with OpenBao
+
+Instead of handing the container secrets through `env` or `.env` files, you can
+run [OpenBao](https://openbao.org/docs/), the open-source fork of HashiCorp
+Vault, beside the dev container. Agents read secrets with the `bao` CLI, with
+access you scope by path, and can get dynamic (short-lived, per-use) database
+credentials.
+
+```
+dev container ──► openbao (API + UI)       http://openbao:8200 in the container
+  bao CLI                                   http://localhost:18200/ui on the host
+  /run/openbao/ (agent's AppRole login, read-only)
+```
+
+Turn it on with `openbao.enabled: true` in `meta-repo.yaml` (for the team) or
+`meta-repo.local.yaml` (just you), then `./apply.sh` and rebuild the container.
+
+On first start it sets itself up (from `.devcontainer/openbao/init.hcl`):
+
+| | |
+|---|---|
+| `secret/` | A KV (version 2) store for static secrets. |
+| `admin` user | You. Full control. The password is generated: see below. |
+| `agent` AppRole | The agent. Reads `secret/agent/*` and `database/creds/agent-*`, nothing else, and can't write. Its credentials are mounted read-only at `/run/openbao/` in the dev container. |
+
+It unseals itself on every start from a generated key, so there's nothing to
+unlock. The data (`openbao-data` volume) and the key (`openbao-keys` volume)
+survive rebuilds. They're a pair: lose `openbao-keys` and the data is unreadable.
+The dev container never sees the key or the admin password.
+
+### Sign in as admin
+
+Get the password on the host. It's printed once by the init container, and kept
+in the keys volume:
+
+```bash
+docker run --rm -v <project>-openbao-keys:/k alpine cat /k/admin-password
+```
+
+`<project>` is the project name `./apply.sh` prints. Then open
+http://localhost:18200/ui (8200 + `ports.host_offset`) and sign in with the
+**Username** method, as `admin`.
+
+### Give the agent a secret
+
+In the UI: Secrets → `secret` → create `agent/<name>` with the fields you want.
+Or with the `bao` CLI, if you have it on the host:
+
+```bash
+export BAO_ADDR=http://localhost:18200
+bao login -method=userpass username=admin
+bao kv put -mount=secret agent/myapp API_KEY=...
+```
+
+Anything outside `secret/agent/` is invisible to the agent. For different
+scopes, add policies and AppRoles: see the
+[OpenBao docs](https://openbao.org/docs/concepts/policies/).
+
+### Dynamic database credentials
+
+Point OpenBao at a database, and the agent gets a fresh, expiring user each
+time it asks. As admin, e.g. for Postgres:
+
+```bash
+bao secrets enable database
+bao write database/config/app plugin_name=postgresql-database-plugin \
+    allowed_roles="agent-*" username=postgres password=... \
+    connection_url="postgresql://{{username}}:{{password}}@db-host:5432/app"
+bao write database/roles/agent-readonly db_name=app default_ttl=15m max_ttl=1h \
+    creation_statements="CREATE ROLE \"{{name}}\" WITH LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}'; GRANT pg_read_all_data TO \"{{name}}\";"
+```
+
+The agent then runs `bao read database/creds/agent-readonly`. The image also
+has engines for MySQL, Redis/Valkey, Cassandra, InfluxDB, RabbitMQ, SSH, PKI
+certificates and Kubernetes tokens.
+
+### Start over
+
+Stop the container and delete the `<project>-openbao-data`, `<project>-openbao-keys`
+and `<project>-openbao-agent` volumes. `init.hcl` only runs on empty storage,
+so edits to it need this too.
+
 ## Host platforms
 
 - **macOS**: supported.

@@ -128,6 +128,26 @@ persistent_volumes:
   - `description`: optional.
   - `appearsInIndex`: optional, default `false`. Lists the volume in the container's `/workspace/AGENTS.md`.
 
+### Secrets
+
+#### `openbao`
+
+Runs [OpenBao](https://openbao.org/docs/), an open-source secrets manager, beside the dev container.
+
+```yaml
+openbao:
+  enabled: true
+  host_port: 18200
+```
+
+- `enabled`
+  - Default `false`. Adds the `openbao` container (and a one-shot `openbao-init`).
+  - Sets `BAO_ADDR` in the dev container, so the `bao` CLI talks to it, and mounts the agent's login at `/run/openbao/`.
+  - Adds the secrets section to the container's `/workspace/AGENTS.md`.
+- `host_port`
+  - Optional, default 8200 + `ports.host_offset`. The API and web UI (`/ui`), on `127.0.0.1` only.
+- What it sets up, signing in, and dynamic secrets: see [README.md](./README.md#secrets-with-openbao).
+
 ### Skills
 
 #### `install-skills-for`
