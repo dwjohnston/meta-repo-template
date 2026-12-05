@@ -89,6 +89,19 @@ persistent_volumes:
     description: Git worktrees, kept across container rebuilds
 
 # ===========================================================================
+# Secrets
+# ===========================================================================
+
+# Optional. Run a self-hosted Infisical (open-source secrets manager) beside the
+# dev container, so agents fetch secrets with the `infisical` CLI instead of
+# reading .env files. Its web UI is at http://localhost:<host_port> on the host,
+# default 8080 + ports.host_offset (18080). Secrets are kept in Docker volumes
+# across rebuilds. See README.md "Secrets with Infisical" for setting it up.
+infisical:
+  enabled: false
+  # host_port: 18080
+
+# ===========================================================================
 # Skills
 # ===========================================================================
 

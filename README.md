@@ -105,6 +105,58 @@ See [CONFIGURATION_REFERENCE.md](./CONFIGURATION_REFERENCE.md)
 Your host's proxy settings aren't picked up: set them here even if your Mac already has them.
 
 
+## Secrets with Infisical
+
+Instead of handing the container secrets through `env` or `.env` files, you can
+run [Infisical](https://infisical.com/docs), an open-source secrets manager,
+beside the dev container. Agents then fetch secrets with the `infisical` CLI,
+using a machine identity whose access you control (e.g. read-only, one project).
+
+```
+dev container  ──►  infisical (API + web UI)  ──►  infisical-db (Postgres)
+  infisical CLI       http://infisical:8080          infisical-redis
+                      http://localhost:18080 (host)  (internal network: the dev
+                                                      container can't reach these)
+```
+
+- Secrets are stored in Postgres, encrypted by Infisical, on the `infisical-db` volume.
+- The encryption key, auth secret and database password are generated on first
+  start into the `infisical-keys` volume. Neither the host nor the dev container sees them.
+- Both volumes survive rebuilds. They're a pair: lose `infisical-keys` and the
+  database can't be decrypted.
+
+### Set it up
+
+1. Set `infisical.enabled: true` in `meta-repo.yaml` (for the team) or
+   `meta-repo.local.yaml` (just you), run `./apply.sh` and rebuild the container.
+2. Open http://localhost:18080 (8080 + `ports.host_offset`) and sign up. The
+   first account is the instance admin.
+3. Create a project and add your secrets to it, e.g. in the `dev` environment.
+4. Create a machine identity for the agent:
+   - Organization → Access Control → Identities → Create, with Universal Auth.
+   - Create a client secret for it. Note the client ID and secret.
+   - Add it to the project, ideally with the **Viewer** role.
+5. Give the container the identity, through host environment variables, in `meta-repo.local.yaml`:
+   ```yaml
+   env:
+     INFISICAL_UNIVERSAL_AUTH_CLIENT_ID: $INFISICAL_CLIENT_ID
+     INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET: $INFISICAL_CLIENT_SECRET
+     INFISICAL_PROJECT_ID: "<project id, from the project's settings>"
+   ```
+6. `./apply.sh` and rebuild again.
+
+Agents are told how to use it in `/workspace/AGENTS.md`. In short:
+
+```bash
+export INFISICAL_TOKEN=$(infisical login --method=universal-auth --silent --plain)
+infisical run --projectId "$INFISICAL_PROJECT_ID" --env dev -- npm start
+```
+
+You can also log in as yourself in the container with `infisical login --interactive`.
+The CLI's login is kept in the `infisical-cli` volume.
+
+To start over, stop the container and delete the `<project>-infisical-db` and `<project>-infisical-keys` volumes.
+
 ## Host platforms
 
 - **macOS**: supported.

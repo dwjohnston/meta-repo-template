@@ -48,7 +48,10 @@ ARG no_proxy=${BUILDTIME_NO_PROXY}
 #     CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 
 # ---------------------------------------------------------------------------
-# System packages + GitHub CLI
+# System packages + GitHub CLI + Infisical CLI
+#
+# The Infisical CLI talks to the self-hosted Infisical that runs beside this
+# container when `infisical.enabled` is set (see .devcontainer/infisical/).
 # ---------------------------------------------------------------------------
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git gnupg nano postgresql-client python3 unzip \
@@ -58,8 +61,13 @@ RUN apt-get update \
     && chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
         > /etc/apt/sources.list.d/github-cli.list \
+    && curl -fsSL https://artifacts-cli.infisical.com/infisical.gpg \
+        | gpg --dearmor -o /etc/apt/keyrings/infisical-archive-keyring.gpg \
+    && chmod go+r /etc/apt/keyrings/infisical-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/infisical-archive-keyring.gpg] https://artifacts-cli.infisical.com/deb stable main" \
+        > /etc/apt/sources.list.d/infisical.list \
     && apt-get update \
-    && apt-get install -y --no-install-recommends gh \
+    && apt-get install -y --no-install-recommends gh infisical \
     && rm -rf /var/lib/apt/lists/*
 
 # System-wide git defaults (user/global config can still override these).
@@ -82,6 +90,7 @@ RUN mkdir -p \
         /home/vscode/.copilot \
         /home/vscode/.claude \
         /home/vscode/.dsh \
+        /home/vscode/.infisical \
         /home/vscode/.vscode-server/data/agentSessionData \
         /home/vscode/.vscode-server/data/User/globalStorage
 

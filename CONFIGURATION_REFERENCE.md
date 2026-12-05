@@ -128,6 +128,26 @@ persistent_volumes:
   - `description`: optional.
   - `appearsInIndex`: optional, default `false`. Lists the volume in the container's `/workspace/AGENTS.md`.
 
+### Secrets
+
+#### `infisical`
+
+Runs a self-hosted [Infisical](https://infisical.com/docs) secrets manager beside the dev container.
+
+```yaml
+infisical:
+  enabled: true
+  host_port: 18080
+```
+
+- `enabled`
+  - Default `false`. Adds the `infisical`, `infisical-db` and `infisical-redis` containers.
+  - Sets `INFISICAL_API_URL` in the dev container, so the `infisical` CLI talks to it.
+  - Adds the secrets section to the container's `/workspace/AGENTS.md`.
+- `host_port`
+  - Optional, default 8080 + `ports.host_offset`. The web UI, on `127.0.0.1` only.
+- Setting up a project and a machine identity for agents: see [README.md](./README.md#secrets-with-infisical).
+
 ### Skills
 
 #### `install-skills-for`
