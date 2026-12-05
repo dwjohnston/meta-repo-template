@@ -4,6 +4,9 @@
 # installed here: it comes from the official docker-in-docker feature declared in
 # devcontainer.json.
 
+# The OpenBao CLI comes from here. Keep in step with .devcontainer/openbao/compose.yaml.
+FROM openbao/openbao:2.7.3 AS openbao
+
 # Pinned to an Ubuntu release. Bump deliberately.
 FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
 
@@ -61,6 +64,11 @@ RUN apt-get update \
     && apt-get update \
     && apt-get install -y --no-install-recommends gh \
     && rm -rf /var/lib/apt/lists/*
+
+# OpenBao CLI (`bao`), copied from the same pinned image as the OpenBao sidecar
+# that runs beside this container when `openbao.enabled` is set (see
+# .devcontainer/openbao/). It is a static binary.
+COPY --from=openbao /usr/bin/bao /usr/local/bin/bao
 
 # System-wide git defaults (user/global config can still override these).
 RUN git config --system push.autoSetupRemote true

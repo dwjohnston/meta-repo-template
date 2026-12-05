@@ -89,6 +89,20 @@ persistent_volumes:
     description: Git worktrees, kept across container rebuilds
 
 # ===========================================================================
+# Secrets
+# ===========================================================================
+
+# Optional. Run OpenBao (an open-source secrets manager, the fork of HashiCorp
+# Vault) beside the dev container. Agents read secrets with the `bao` CLI, as an
+# AppRole that can only read secret/agent/* and dynamic credentials from
+# agent-* roles. Its web UI is at http://localhost:<host_port>/ui on the host,
+# default 8200 + ports.host_offset (18200). Data is kept in Docker volumes
+# across rebuilds. See README.md "Secrets with OpenBao".
+openbao:
+  enabled: false
+  # host_port: 18200
+
+# ===========================================================================
 # Skills
 # ===========================================================================
 

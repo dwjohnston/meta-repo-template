@@ -1,0 +1,80 @@
+# OpenBao, the open-source fork of HashiCorp Vault, running beside the dev
+# container as a secrets manager. Only used when `openbao.enabled: true` in
+# meta-repo.yaml or meta-repo.local.yaml: ./apply.sh then merges this file into
+# compose.local.yaml and publishes the UI. Relative paths are relative to
+# .devcontainer/.
+#
+#   openbao        The server: API and web UI. Reachable from the dev container
+#                  at http://openbao:8200, and from the host browser at
+#                  http://localhost:<openbao.host_port>/ui.
+#   openbao-init   One-shot. The first time, it generates the unseal key and
+#                  admin password (openbao-keys volume) and the agent's AppRole
+#                  secret ID (openbao-agent volume), then exits.
+#
+# On first start OpenBao sets itself up from openbao/init.hcl: a KV store at
+# secret/, an `admin` user for you, and an `agent` AppRole that can only read
+# secret/agent/*. It unseals itself on every start from the static key.
+#
+# The dev container gets only the openbao-agent volume (read-only). It never
+# sees the unseal key or the admin password. Docker-in-Docker in the dev
+# container is a separate daemon, so it can't read these volumes either.
+#
+# Data survives rebuilds: openbao-data holds the encrypted storage and
+# openbao-keys the key to it. Lose openbao-keys and openbao-data is unreadable.
+services:
+  openbao-init:
+    image: openbao/openbao:2.7.3
+    user: "0"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        gen() { head -c "$$1" /dev/urandom | base64 | tr -d '\n/+='; }
+        [ -s /keys/unseal.key ] || head -c 32 /dev/urandom > /keys/unseal.key
+        if [ ! -s /keys/admin-password ]; then
+          gen 24 > /keys/admin-password
+          echo "OpenBao admin password (user: admin): $$(cat /keys/admin-password)"
+        fi
+        [ -s /agent/secret-id ] || gen 32 > /agent/secret-id
+        printf agent > /agent/role-id
+        # The server runs as openbao (uid 100). The agent files must be
+        # readable by the dev container's user, whatever its UID.
+        chown -R 100:1000 /keys /data
+        chmod 0444 /agent/secret-id /agent/role-id
+    volumes:
+      - openbao-keys:/keys
+      - openbao-agent:/agent
+      - openbao-data:/data
+    network_mode: none
+    restart: "no"
+
+  openbao:
+    image: openbao/openbao:2.7.3
+    restart: unless-stopped
+    command: ["server"]
+    environment:
+      BAO_ADDR: http://127.0.0.1:8200
+    volumes:
+      - ./openbao/config.hcl:/openbao/config/config.hcl:ro
+      - ./openbao/init.hcl:/openbao/config/init.hcl:ro
+      - openbao-data:/openbao/data
+      - openbao-keys:/keys:ro
+      - openbao-agent:/agent:ro
+    # Ports are published by apply.sh (127.0.0.1 only).
+    depends_on:
+      openbao-init:
+        condition: service_completed_successfully
+    healthcheck:
+      # 200 only once initialized and unsealed.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8200/v1/sys/health"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 20
+
+  # apply.sh also mounts openbao-agent read-only at /run/openbao in `dev`.
+
+volumes:
+  openbao-data:
+  openbao-keys:
+  openbao-agent:
