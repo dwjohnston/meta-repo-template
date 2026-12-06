@@ -1,0 +1,223 @@
+# Agent modes
+
+A **mode** is a per-project setting that changes how the coding agent behaves:
+"always commit", "never commit", "reply in a document instead of the chat".
+You set modes with the `mode` command. Hooks then do two things:
+
+- **inject** the mode's instructions into the session, at its start and on the
+  next prompt after a change;
+- **enforce** what can be checked mechanically: a denied `git commit`, a turn
+  sent back because it skipped the document. The agent doesn't have to decide.
+
+The state lives in `.agent-modes/` in the project. The directory has its own
+`.gitignore` (`*`), so it is never committed, in any repo.
+
+```console
+$ mode                        # what is on
+$ mode list                   # every axis and value
+$ mode commit never           # set one axis
+$ mode reed conversation
+$ mode reed off               # turn one axis off
+$ mode off                    # turn everything off
+```
+
+In Claude Code, `/mode reed conversation` does the same through the `mode` skill.
+
+## Axes
+
+Each **axis** is one independent setting with one value at a time, or off.
+Values are markdown files in [`catalog/<axis>/<value>.md`](catalog): the body
+is the text injected into the session.
+
+| Axis | Value | Injected | Enforced by hooks |
+|---|---|---|---|
+| `commit` | `always` | commit before ending a turn | **Stop**: refuses to stop (once per turn) while a file edited this turn is uncommitted |
+| `commit` | `never` | leave changes uncommitted | **PreToolUse**: denies `git commit/push/merge/rebase/cherry-pick/revert/am/tag` |
+| `reed` | `conversation` | reply in the conversation graph | see below |
+
+Anything under `.agent-modes/` is write-protected (PreToolUse), except the reed
+draft.
+
+To add a value, add a markdown file to the catalog. If it needs enforcement,
+add it to `src/hooks.ts`.
+
+## reed = conversation
+
+The chat is a poor place for a long design conversation:
+- Answers scroll away.
+- Open questions get lost.
+- When an idea turns out to be a dead end, there is no clean way back to the
+  alternative you set aside.
+
+In `reed conversation` mode the agent writes its replies into a **conversation
+graph** that is rendered as an HTML page. The chat only gets one line per turn.
+
+```mermaid
+flowchart LR
+    n1["n1: which KV store?"] --> n1a["n1a: option JSON"]
+    n1 --> n1b["n1b: option SQLite"]
+    n1 --> n1c["n1c: option embedded KV"]
+    n1b --> n2["n2: tell me more (dead end)"]
+    n1a --> n3["n3: tell me more"]
+    n3 --> n4["n4: revised in place, rev 2"]
+    n1 -. raises .-> q1(["q1: which language?"])
+    n3 -. closes .-> q1
+```
+
+### Node types
+
+The types are borrowed from IBIS/QOC (issue → positions → arguments → decision).
+Each exchange keeps both the user's question and the agent's answer.
+
+| ID | Type | Created by |
+|---|---|---|
+| `n7` | **exchange**: one user prompt and the agent's reply | the prompt hook, for every prompt |
+| `n7b` | **option**: an alternative offered in n7's reply | `## option: <title>` in the reply |
+| `q3` | **open question**: needs input or more work; listed until closed | `?? <question>` in the reply |
+| | **decision**: an option chosen, its siblings marked explored | `:decide n7b` |
+
+Statuses are set only by scripts or by your commands: `open`, `explored`,
+`dead` (collapsed), `decided`, `superseded` (an option dropped by a revision
+that already had follow-ups).
+
+### Steering: prompt prefixes
+
+You type normally. A prefix at the start of the prompt moves the **focus**,
+which is where the next reply goes. The hook parses it; the agent never has to
+work out where to write.
+
+| Prefix | Effect |
+|---|---|
+| *(none)* | new reply under the focus: carry on |
+| `@n4 …` | new reply under n4 (an exchange or an option: `@n4b`) |
+| `@B …` | new reply under option B of the focused reply: "tell me more about B" |
+| `= …` | **revise the focused reply in place**: same node, rev+1, old version kept |
+| `@n4= …` | revise n4 in place |
+| `^ …`, `^^ …` | new reply under the parent / grandparent: "go back" |
+| `@n4`, `^` alone | only move the focus |
+| `:dead [id]` | mark a dead end (collapsed) and step back to its parent |
+| `:decide n4b [note]` | choose an option |
+| `:close q3 [note]` | close an open question |
+| `:reopen <id>` | clear a dead/explored/decided status |
+| `:new <name>`, `:conv <name>` | start / switch conversation |
+| `:map` | print the focus and the open questions |
+
+Prefixes that only navigate (`:dead`, `@n4` alone, ...) are handled entirely by
+the hook. The prompt is blocked with a short status message, so they cost no
+model turn. The same commands work from a terminal: `mode reed :dead n4`.
+
+Each node in the page has buttons that copy its prefix (`@n4`, `revise`,
+`dead`), so you never type IDs from memory.
+
+### One turn, step by step
+
+```mermaid
+sequenceDiagram
+    participant U as You
+    participant H as Hooks (scripts)
+    participant A as Agent
+    participant D as .agent-modes/reed/main/
+    U->>H: "@B tell me more"
+    H->>D: new exchange n5 under n1b, focus = n5, fresh draft.md
+    H->>A: context: write to draft.md · reply n5 under n1b · branch path · open questions
+    A->>D: Write draft.md (the whole reply)
+    A->>U: one line: "n5: …"
+    H->>D: Stop: ingest draft → options, ?? questions, ?= closes → graph.json, nodes/n5.md, index.html
+    Note over H,A: draft unchanged? Stop is refused once, with "write it to draft.md". Still unchanged? The chat reply is saved as the node.
+```
+
+### The agent's side
+
+The agent writes only `draft.md`, with three optional conventions:
+`## option: …`, `?? …` and `?= q3 …`. These are explained in
+[`catalog/reed/conversation.md`](catalog/reed/conversation.md). The scripts do
+all the structural work:
+- pick the node ID and parent;
+- for a revision, prefill the draft with the current version;
+- give options letters that stay stable across revisions;
+- dedupe questions, validate, and render.
+
+If the draft is malformed (for example `?= q9` with no q9), the Stop hook sends
+the exact error back once.
+
+Per turn, the injected context is small: the draft path, the task (new or
+revise), the branch from root to focus, and the open questions. The document
+itself is never injected, because hook context is capped at about 10k
+characters. The agent re-reads an earlier reply from `nodes/<id>.md` when it
+needs to.
+
+Nothing is lost to the chat. A reply given only in chat is saved as the node
+after one refusal. A long chat message next to a written draft is kept on the
+node, under "also said in chat".
+
+### Files
+
+```
+.agent-modes/
+  .gitignore            *
+  state.json            {"modes": {"reed": "conversation"}, "conversation": "main"}
+  sessions/<id>.json    what each session was last told; files edited this turn
+  reed/main/
+    graph.json          nodes, questions, decisions, focus (scripts only)
+    events.jsonl        append-only log of every operation
+    draft.md            the one file the agent writes
+    nodes/n5.md         each reply as last ingested
+    index.html          the view
+```
+
+### Viewing
+
+Open `.agent-modes/reed/<name>/index.html`. `mode reed view` prints the path.
+In the dev container, right-click it and choose **Live Preview: Show Preview**.
+The page reloads itself when served over http, scrolls to the focus, and
+collapses dead ends. The sidebar lists the open questions, decisions, closed
+questions and the prefix cheat sheet.
+
+## How it is wired
+
+| Where | What |
+|---|---|
+| `modes/hooks/hook.sh <Event>` | entry point for every hook; runs `src/hooks.ts` with bun |
+| `.claude/settings.json` (this repo) | registers the hooks for sessions in this repo |
+| `.devcontainer/managed-settings.json` | registers them for **every** project in the container, from `/opt/agent-modes` (this folder, bind-mounted read-only by `compose.yaml`) |
+| `.devcontainer/Dockerfile` | `AGENT_MODES_HOME=/opt/agent-modes`, and `mode` on `PATH` |
+| `skills/shared/.agents/skills/mode` | the `/mode` skill |
+
+The hooks do nothing in a project without `.agent-modes/`. In admin mode, this
+repo is mounted twice, at `/opt/agent-modes` and `/workspace/<repo>/modes`.
+The copy that is not `AGENT_MODES_HOME` steps aside, so nothing runs twice.
+
+The hooks are written for Claude Code. `src/hooks.ts` also accepts Copilot's
+camelCase payloads, but Copilot isn't wired up yet. See "Next" below.
+
+## Tests
+
+```console
+$ cd modes && bun test
+```
+
+The suite drives `handle()` directly: injection, mode changes mid-session,
+both commit modes against a real git repo, the prefix and draft parsers, and a
+full branching reed session. The design was also checked end to end with real
+`claude -p` sessions:
+- options and questions came out of a real reply;
+- `@B` branched and `?=` closed a question;
+- `:dead` cost no model turn;
+- `@n1a=` revised in place with stable letters;
+- an "answer in chat" request was sent back and still landed in the graph;
+- `commit always` produced a commit.
+
+## Next
+
+- **Copilot**: add `.github/hooks` / `~/.copilot` wiring. VS Code agent hooks
+  support `sessionStart`, `preToolUse` and `postToolUse`. Prompt prefixes and
+  Stop enforcement are best-effort there.
+- **More reed archetypes**:
+  - `document`: one living reply doc, edited in place every turn, like the
+    original Reed experiment;
+  - `review`: comments anchored to a file.
+- **Strict reed**: deny every write outside the draft, for pure-discussion
+  sessions.
+- **Edit the page, steer the agent**: a small local server, so buttons in the
+  page set the focus directly instead of copying a prefix.
+- **Export**: a decided branch as an ADR.

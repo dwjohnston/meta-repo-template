@@ -20,6 +20,7 @@ skills/
     docker-entrypoint.sh
     Dockerfile
 AGENTS.md # This file
+modes/ # agent modes: the `mode` CLI, its hooks and catalog (see modes/README.md)
 .root/ # The files that live here will live in the root dir of the container
     AGENTS.md # AGENTS.md file specifically for the container root
 meta-repo.yaml.template

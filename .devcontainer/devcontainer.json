@@ -65,6 +65,8 @@
         "eamodio.gitlens",
         "GitHub.copilot",
         "GitHub.copilot-chat",
+        // Live Preview: opens a reed conversation's index.html and reloads it as it changes.
+        "ms-vscode.live-server",
         "openai.chatgpt",
         "oxc.oxc-vscode"
       ]
