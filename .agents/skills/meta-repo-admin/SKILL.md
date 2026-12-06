@@ -37,6 +37,7 @@ user (which file, what to add) instead of making it.
 | Instructions for agents in the container | `.root/AGENTS.md` |
 | Shared skills | `skills/shared/.agents/skills/<name>/SKILL.md` |
 | Which agents get the skills | `meta-repo.yaml` → `install-skills-for` |
+| Agent modes (a new mode, or how one is enforced) | `modes/catalog/<axis>/<value>.md`, `modes/src/hooks.ts` (live-mounted at `/opt/agent-modes`) |
 
 Never edit `.devcontainer/compose.local.yaml`: `apply.sh` generates it.
 

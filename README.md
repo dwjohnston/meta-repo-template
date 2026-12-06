@@ -30,6 +30,19 @@ Skills are separated into three tiers:
 
 
 
+## Agent modes
+
+`mode` switches how the agents behave in a project, and hooks enforce it:
+
+```bash
+mode commit never        # git commit/push are blocked
+mode commit always       # the agent can't finish a turn with uncommitted edits
+mode reed conversation   # replies go into a branching conversation graph (HTML), not the chat
+mode off
+```
+
+In Claude Code, `/mode …` does the same. See [modes/README.md](modes/README.md).
+
 ## Configuration Files
 
 There are two config files: 

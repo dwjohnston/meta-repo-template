@@ -6,3 +6,4 @@
 !certs
 !certs/**
 !meta-repo-dotfiles.sh
+!managed-settings.json

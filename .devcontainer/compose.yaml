@@ -28,6 +28,14 @@ services:
         target: /workspace/.workspace/compose.yaml
         read_only: true
 
+      # Agent modes: the `mode` command and the hooks that the image's managed
+      # settings register (see modes/README.md). Live, so edits to the catalog
+      # apply without a rebuild.
+      - type: bind
+        source: ../modes
+        target: /opt/agent-modes
+        read_only: true
+
       # Skills are bound per skill into each `install-skills-for` folder by
       # compose.local.yaml (see apply.sh).
 

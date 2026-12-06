@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# `mode`: show and change agent modes. See modes/README.md.
+set -euo pipefail
+here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd -P)
+PATH="$PATH:${BUN_INSTALL:-$HOME/.bun}/bin"
+command -v bun >/dev/null 2>&1 || { echo "mode: bun is required (https://bun.sh)" >&2; exit 1; }
+exec bun "$here/../src/cli.ts" "$@"
