@@ -2,10 +2,10 @@
   "permissions": { "defaultMode": "bypassPermissions" },
   "skipDangerousModePermissionPrompt": true,
   "hooks": {
-    "SessionStart": [{ "hooks": [{ "type": "command", "command": "/opt/agent-modes/hooks/hook.sh SessionStart" }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "/opt/agent-modes/hooks/hook.sh UserPromptSubmit" }] }],
-    "PreToolUse": [{ "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash", "hooks": [{ "type": "command", "command": "/opt/agent-modes/hooks/hook.sh PreToolUse" }] }],
-    "PostToolUse": [{ "matcher": "Write|Edit|MultiEdit|NotebookEdit", "hooks": [{ "type": "command", "command": "/opt/agent-modes/hooks/hook.sh PostToolUse" }] }],
-    "Stop": [{ "hooks": [{ "type": "command", "command": "/opt/agent-modes/hooks/hook.sh Stop" }] }]
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "/opt/agent-modes/hooks/hook.sh SessionStart claude" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "/opt/agent-modes/hooks/hook.sh UserPromptSubmit claude" }] }],
+    "PreToolUse": [{ "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash", "hooks": [{ "type": "command", "command": "/opt/agent-modes/hooks/hook.sh PreToolUse claude" }] }],
+    "PostToolUse": [{ "matcher": "Write|Edit|MultiEdit|NotebookEdit", "hooks": [{ "type": "command", "command": "/opt/agent-modes/hooks/hook.sh PostToolUse claude" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "/opt/agent-modes/hooks/hook.sh Stop claude" }] }]
   }
 }

@@ -291,3 +291,78 @@ describe("reed conversation", () => {
     expect(cli(["reed", "hello", "there"])).toBe(2);
   });
 });
+
+describe("copilot host", () => {
+  const C = { ...S, timestamp: "2026-12-07T00:00:00Z", cwd: "" };
+  const cp = (event: string, extra: Record<string, unknown> = {}) =>
+    handle(event, { ...C, cwd: root, ...extra }, "copilot") as any;
+
+  test("output shapes: top-level additionalContext and permissionDecision", () => {
+    cli(["commit", "never"]);
+    expect(cp("SessionStart").additionalContext).toContain("commit = never");
+    const deny = cp("PreToolUse", { tool_name: "Bash", tool_input: { command: "git commit -m x" } });
+    expect(deny).toEqual({ permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("git commit") });
+  });
+
+  test("Claude-registered hooks stand aside when Copilot runs them", () => {
+    cli(["commit", "never"]);
+    expect(handle("PreToolUse", { ...C, tool_name: "Bash", tool_input: { command: "git commit" } }, "claude")).toBeUndefined();
+  });
+
+  test("native tool names, path key, and tool_input as a JSON string", () => {
+    cli(["commit", "never"]);
+    const fp = join(root, ".agent-modes/state.json");
+    expect(cp("PreToolUse", { tool_name: "edit", tool_input: JSON.stringify({ path: fp, old_str: "a", new_str: "b" }) }).permissionDecision).toBe("deny");
+    expect(cp("PreToolUse", { tool_name: "create", tool_input: { path: join(root, "x.ts"), file_text: "" } })).toBeUndefined();
+    expect(cp("PreToolUse", { toolName: "bash", toolArgs: { command: "git push" } }).permissionDecision).toBe("deny");
+  });
+
+  test("a mode change reaches Copilot on its next tool call", () => {
+    cli(["commit", "never"]);
+    cp("SessionStart");
+    cli(["commit", "always"]);
+    cp("UserPromptSubmit", { prompt: "go" }); // Copilot drops this output, so it must not count as delivered
+    expect(cp("PostToolUse", { tool_name: "Read", tool_input: {} }).additionalContext).toContain("commit = always");
+    expect(cp("PostToolUse", { tool_name: "Read", tool_input: {} })).toBeUndefined();
+  });
+
+  test("reed: the draft header carries the turn's context", () => {
+    cli(["reed", "conversation"]);
+    cp("SessionStart");
+    cp("UserPromptSubmit", { prompt: "Which DB?" });
+    writeFileSync(draft(), readFileSync(draft(), "utf8") + "Pick one.\n## option: Postgres\nx\n## option: SQLite\ny\n?? Data size?\n");
+    expect(cp("Stop", { stop_hook_active: false })).toBeUndefined();
+    cp("UserPromptSubmit", { prompt: "@B more" });
+    const header = readFileSync(draft(), "utf8");
+    expect(header).toContain("Write reply n2, under n1b");
+    expect(header).toContain("q1");
+    writeFileSync(draft(), header + "SQLite detail\n");
+    cp("Stop");
+    const g = graph();
+    expect(g.nodes.n2.parent).toBe("n1b");
+    expect(g.nodes.n2.body).toBe("SQLite detail");
+    expect(g.nodes.n2.source).not.toContain("reed:");
+  });
+
+  test("reed: a chat-only reply is recovered from the transcript", () => {
+    cli(["reed", "conversation"]);
+    cp("UserPromptSubmit", { prompt: "hello" });
+    const t = join(root, "t.jsonl");
+    writeFileSync(t, [
+      { type: "user", message: { role: "user", content: "hello" } },
+      { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Answer only in chat." }] } },
+      { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", name: "x" }] } },
+    ].map((r) => JSON.stringify(r)).join("\n"));
+    expect(cp("Stop", { transcript_path: t }).decision).toBe("block");
+    expect(cp("Stop", { transcript_path: t, stop_hook_active: true })).toBeUndefined();
+    expect(graph().nodes.n1.body).toBe("Answer only in chat.");
+  });
+});
+
+test("debug log records payloads when debug.jsonl exists", () => {
+  cli(["commit", "never"]);
+  writeFileSync(join(root, ".agent-modes/debug.jsonl"), "");
+  handle("PreToolUse", { ...S, tool_name: "Bash", tool_input: { command: "git push" } }, "copilot");
+  const line = JSON.parse(readFileSync(join(root, ".agent-modes/debug.jsonl"), "utf8").trim());
+  expect(line).toMatchObject({ event: "PreToolUse", host: "copilot", out: { permissionDecision: "deny" } });
+});

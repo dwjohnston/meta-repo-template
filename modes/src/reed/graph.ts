@@ -184,8 +184,13 @@ export function resolveRef(g: Graph, ref: string): string | undefined {
 // The draft
 // ---------------------------------------------------------------------------
 
-export function draftHeader(g: Graph, p: Pending): string {
-  return `<!-- reed: ${p.op === "new" ? "reply" : "revision"} for ${p.target}. Write your whole reply below this line; it replaces the node on ingest. -->\n`;
+/**
+ * The draft's header comment. It carries the turn's task, so an agent whose host
+ * can't inject per-prompt context (Copilot) still learns it by reading the draft.
+ */
+export function draftHeader(g: Graph, p: Pending, note = ""): string {
+  const safe = note.replace(/-->/g, "-- >").trim();
+  return `<!-- reed: ${p.op === "new" ? "reply" : "revision"} for ${p.target}. Write your whole reply below this comment; it replaces the node on ingest.${safe ? `\n${safe}\n` : " "}-->\n`;
 }
 
 export function readDraft(root: string, name: string): string {
@@ -198,10 +203,14 @@ export function stripHeader(draft: string): string {
 }
 
 /** Prepare the draft for the next turn and record what it looked like. */
-export function prepareDraft(root: string, g: Graph, op: "new" | "revise", target: string, prompt: string): void {
+export function prepareDraft(
+  root: string, g: Graph, op: "new" | "revise", target: string, prompt: string,
+  note: (g: Graph) => string = () => "",
+): void {
   const ex = g.nodes[target] as Exchange;
   const pending: Pending = { op, target, prompt, draftHash: "" };
-  const text = draftHeader(g, pending) + (op === "revise" ? ex.source : "");
+  g.pending = pending;
+  const text = draftHeader(g, pending, note(g)) + (op === "revise" ? ex.source : "");
   pending.draftHash = hash(text);
   g.pending = pending;
   saveGraph(root, g);

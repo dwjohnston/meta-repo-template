@@ -83,6 +83,14 @@ for d in "${SKILL_DIRS[@]}"; do
     fix_parents "$d"
 done
 
+# ~/.copilot/hooks holds the agent-mode hooks file bound in by compose.yaml.
+# Docker creates the folder as root, as the parent of that bind mount.
+copilot_hooks="$USER_HOME/.copilot/hooks"
+if [[ -d "$copilot_hooks" ]]; then
+    chown "$USER_UID:$USER_GID" "$copilot_hooks"
+    fix_parents "$copilot_hooks"
+fi
+
 # ~/.claude.json -> ~/.claude/.claude.json
 claude_json="$USER_HOME/.claude.json"
 claude_json_persisted="$USER_HOME/.claude/.claude.json"

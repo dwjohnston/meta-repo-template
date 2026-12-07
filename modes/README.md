@@ -23,6 +23,10 @@ $ mode off                    # turn everything off
 
 In Claude Code, `/mode reed conversation` does the same through the `mode` skill.
 
+The hooks work in **Claude Code** and **GitHub Copilot** (Copilot CLI and VS Code
+agent mode). Copilot can't do everything Claude Code can, so a few things work
+differently there. See [Copilot](#copilot).
+
 ## Axes
 
 Each **axis** is one independent setting with one value at a time, or off.
@@ -177,9 +181,11 @@ questions and the prefix cheat sheet.
 
 | Where | What |
 |---|---|
-| `modes/hooks/hook.sh <Event>` | entry point for every hook; runs `src/hooks.ts` with bun |
-| `.claude/settings.json` (this repo) | registers the hooks for sessions in this repo |
-| `.devcontainer/managed-settings.json` | registers them for **every** project in the container, from `/opt/agent-modes` (this folder, bind-mounted read-only by `compose.yaml`) |
+| `modes/hooks/hook.sh <Event> <claude\|copilot>` | entry point for every hook; runs `src/hooks.ts` with bun |
+| `.claude/settings.json` (this repo) | Claude Code hooks for sessions in this repo |
+| `.github/hooks/agent-modes.json` (this repo) | Copilot hooks for sessions in this repo (also the Copilot cloud agent) |
+| `.devcontainer/managed-settings.json` | Claude Code hooks for **every** project in the container, from `/opt/agent-modes` (this folder, bind-mounted read-only by `compose.yaml`) |
+| `modes/hooks/copilot.json` | Copilot hooks for **every** project in the container: `compose.yaml` binds it to `~/.copilot/hooks/agent-modes.json` |
 | `.devcontainer/Dockerfile` | `AGENT_MODES_HOME=/opt/agent-modes`, and `mode` on `PATH` |
 | `skills/shared/.agents/skills/mode` | the `/mode` skill |
 
@@ -187,8 +193,40 @@ The hooks do nothing in a project without `.agent-modes/`. In admin mode, this
 repo is mounted twice, at `/opt/agent-modes` and `/workspace/<repo>/modes`.
 The copy that is not `AGENT_MODES_HOME` steps aside, so nothing runs twice.
 
-The hooks are written for Claude Code. `src/hooks.ts` also accepts Copilot's
-camelCase payloads, but Copilot isn't wired up yet. See "Next" below.
+## Copilot
+
+The Copilot config registers the hooks under PascalCase event names
+(`SessionStart`, `PreToolUse`, `Stop`, ...). In that mode Copilot sends
+Claude-shaped payloads: `tool_name`/`tool_input`, with tool names mapped to
+`Write`, `Edit` and `Bash`. So one script serves both, and only the output shape
+differs per host. The script also accepts Copilot's native names (`create`,
+`edit`, `bash`, a `path` argument, and arguments as a JSON string).
+
+| | Claude Code | Copilot |
+|---|---|---|
+| Modes injected at session start | ✓ | ✓ |
+| Mode change mid-session | on the next prompt | on the next tool call (Copilot drops the prompt hook's output) |
+| `commit never` (deny git) | ✓ | ✓ |
+| `commit always` (Stop refuses) | ✓ | ✓ |
+| Reed: turn context (task, branch, open questions) | with the prompt, and in the draft header | in the draft header, which the agent reads first |
+| Reed: navigation-only prefixes (`:dead`, `@n4`, ...) | done by the hook, no model turn | done by the hook; the agent still gets the prompt and replies `ok` |
+| Reed: reply only in chat | sent back once, then saved from `last_assistant_message` | sent back once, then saved from the transcript (best effort) |
+
+Copilot also runs a repository's `.claude/settings.json` hooks. This repo's
+Claude entries exit 0 when the script can't be found: a failing Copilot
+`preToolUse` hook denies the tool. They also ignore Copilot payloads, which
+carry a `timestamp` that Claude Code's don't. `.github/hooks/` handles those.
+
+Not tested against a live Copilot session: there are no Copilot credentials
+here. The formats follow GitHub's [hooks
+reference](https://docs.github.com/en/copilot/reference/hooks-reference), and
+the tests drive the Copilot shapes directly.
+
+## Debugging
+
+`touch .agent-modes/debug.jsonl` makes every hook append its raw payload, host
+and output to that file. Delete the file to turn logging off. Hook errors go to
+stderr, and the hooks always exit 0, so a mode bug never blocks a session.
 
 ## Tests
 
@@ -209,9 +247,8 @@ full branching reed session. The design was also checked end to end with real
 
 ## Next
 
-- **Copilot**: add `.github/hooks` / `~/.copilot` wiring. VS Code agent hooks
-  support `sessionStart`, `preToolUse` and `postToolUse`. Prompt prefixes and
-  Stop enforcement are best-effort there.
+- **Copilot, checked live**: confirm the tool argument names and the
+  transcript format against a real session (see Debugging).
 - **More reed archetypes**:
   - `document`: one living reply doc, edited in place every turn, like the
     original Reed experiment;

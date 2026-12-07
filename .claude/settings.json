@@ -1,10 +1,57 @@
 {
-  "$comment": "Agent modes (modes/README.md) for sessions in this repo. In the dev container the image's managed settings register the same hooks for every project; modes/hooks/hook.sh then defers to that copy.",
+  "$comment": "Agent modes (modes/README.md) for Claude Code sessions in this repo. In the dev container the image's managed settings register the same hooks for every project, and modes/hooks/hook.sh defers to that copy. Copilot also reads this file: the commands exit 0 if the script can't be found (a failing Copilot preToolUse hook would deny the tool), and hooks.ts ignores Copilot payloads here because .github/hooks/agent-modes.json handles Copilot.",
   "hooks": {
-    "SessionStart": [{ "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/modes/hooks/hook.sh SessionStart" }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/modes/hooks/hook.sh UserPromptSubmit" }] }],
-    "PreToolUse": [{ "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash", "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/modes/hooks/hook.sh PreToolUse" }] }],
-    "PostToolUse": [{ "matcher": "Write|Edit|MultiEdit|NotebookEdit", "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/modes/hooks/hook.sh PostToolUse" }] }],
-    "Stop": [{ "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/modes/hooks/hook.sh Stop" }] }]
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "h=\"${CLAUDE_PROJECT_DIR:-.}/modes/hooks/hook.sh\"; [ -x \"$h\" ] || exit 0; exec \"$h\" SessionStart claude"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "h=\"${CLAUDE_PROJECT_DIR:-.}/modes/hooks/hook.sh\"; [ -x \"$h\" ] || exit 0; exec \"$h\" UserPromptSubmit claude"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "h=\"${CLAUDE_PROJECT_DIR:-.}/modes/hooks/hook.sh\"; [ -x \"$h\" ] || exit 0; exec \"$h\" PreToolUse claude"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "h=\"${CLAUDE_PROJECT_DIR:-.}/modes/hooks/hook.sh\"; [ -x \"$h\" ] || exit 0; exec \"$h\" PostToolUse claude"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "h=\"${CLAUDE_PROJECT_DIR:-.}/modes/hooks/hook.sh\"; [ -x \"$h\" ] || exit 0; exec \"$h\" Stop claude"
+          }
+        ]
+      }
+    ]
   }
 }

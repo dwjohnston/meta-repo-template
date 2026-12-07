@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "hooks": {
+    "SessionStart": [{ "type": "command", "cwd": ".", "bash": "modes/hooks/hook.sh SessionStart copilot", "timeoutSec": 15 }],
+    "UserPromptSubmit": [{ "type": "command", "cwd": ".", "bash": "modes/hooks/hook.sh UserPromptSubmit copilot", "timeoutSec": 15 }],
+    "PreToolUse": [{ "type": "command", "cwd": ".", "matcher": "Write|Edit|Bash", "bash": "modes/hooks/hook.sh PreToolUse copilot", "timeoutSec": 15 }],
+    "PostToolUse": [{ "type": "command", "cwd": ".", "bash": "modes/hooks/hook.sh PostToolUse copilot", "timeoutSec": 15 }],
+    "Stop": [{ "type": "command", "cwd": ".", "bash": "modes/hooks/hook.sh Stop copilot", "timeoutSec": 30 }]
+  }
+}

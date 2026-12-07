@@ -10,10 +10,10 @@ Modes are set by the user and enforced by hooks. You only run the `mode` command
 
 ## Run it
 
-Pass the user's arguments through unchanged:
+Pass the user's arguments through unchanged (in Claude Code they arrive as `$ARGUMENTS`; otherwise take them from the request, or map it with the table below):
 
 ```bash
-mode $ARGUMENTS
+mode <arguments>
 ```
 
 If `mode` is not on PATH, use the first of these that exists: `/opt/agent-modes/bin/mode`, `$CLAUDE_PROJECT_DIR/modes/bin/mode`.

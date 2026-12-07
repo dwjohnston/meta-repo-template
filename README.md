@@ -41,7 +41,7 @@ mode reed conversation   # replies go into a branching conversation graph (HTML)
 mode off
 ```
 
-In Claude Code, `/mode …` does the same. See [modes/README.md](modes/README.md).
+In Claude Code, `/mode …` does the same. The hooks work in Claude Code and GitHub Copilot. See [modes/README.md](modes/README.md).
 
 ## Configuration Files
 

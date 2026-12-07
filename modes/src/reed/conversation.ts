@@ -40,8 +40,8 @@ function openQuestionsLine(g: Graph): string {
   return "Open questions:\n" + open.map((x) => `- ${x.id} (from ${x.raisedBy}): ${oneLine(x.text, 120)}`).join("\n");
 }
 
-/** Short, per-turn context. Never the document itself (hook context is capped at 10k chars). */
-function turnContext(root: string, g: Graph): string {
+/** The turn's task, branch and open questions: short, never the document itself. */
+function turnLines(root: string, g: Graph): string[] {
   const p = paths(root, g.name);
   const pend = g.pending!;
   const ex = g.nodes[pend.target] as Exchange;
@@ -49,12 +49,19 @@ function turnContext(root: string, g: Graph): string {
     ? `Write reply ${ex.id}, under ${ex.parent ? label(g, ex.parent) : "nothing (first exchange)"}.`
     : `Revise ${ex.id} in place. The draft already holds its current version (rev ${ex.rev}): edit it to address the prompt and keep what still holds.`;
   return [
-    `<reed-conversation name=${q(g.name)}>`,
-    `Write your reply into: ${p.draft}`,
     task,
     `Branch, root to focus: ${pend.op === "revise" ? breadcrumb(g, ex.id) : `${breadcrumb(g, ex.parent)} › ${ex.id}`}`,
     `Earlier chat turns that are not on this branch are side branches: build on this branch only. Replies on the branch are in ${relative(root, p.nodes) || p.nodes}/<id>.md if you need to re-read one.`,
     openQuestionsLine(g),
+  ];
+}
+
+/** Per-prompt context (Claude Code). Hook context is capped at 10k chars, so keep it short. */
+function turnContext(root: string, g: Graph): string {
+  return [
+    `<reed-conversation name=${q(g.name)}>`,
+    `Write your reply into: ${paths(root, g.name).draft}`,
+    ...turnLines(root, g),
     `</reed-conversation>`,
   ].join("\n");
 }
@@ -109,10 +116,10 @@ export function onPrompt(root: string, prompt: string): PromptResult {
     const ex = owningExchange(g, anchor);
     if (!ex) return { block: "reed: nothing to revise yet." };
     g.focus = ex.id;
-    prepareDraft(root, g, "revise", ex.id, parsed.text);
+    prepareDraft(root, g, "revise", ex.id, parsed.text, (g) => turnLines(root, g).join("\n"));
   } else {
     const ex = newExchange(g, parsed.text, anchor);
-    prepareDraft(root, g, "new", ex.id, "");
+    prepareDraft(root, g, "new", ex.id, "", (g) => turnLines(root, g).join("\n"));
     saveGraph(root, g, { op: "prompt", id: ex.id, parent: anchor });
   }
   render(root, g);
@@ -223,7 +230,8 @@ export function onStop(root: string, lastMessage: string, stopHookActive: boolea
 export function sessionContext(root: string): string {
   const g = openGraph(root);
   return [
-    `Reed conversation ${q(g.name)}. View: ${paths(root, g.name).html}`,
+    `Reed conversation ${q(g.name)}. Draft (the only file you write for replies): ${paths(root, g.name).draft}`,
+    `View: ${paths(root, g.name).html}`,
     `Focus: ${breadcrumb(g, g.focus)}`,
     openQuestionsLine(g),
   ].join("\n");

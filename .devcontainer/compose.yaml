@@ -35,6 +35,13 @@ services:
         source: ../modes
         target: /opt/agent-modes
         read_only: true
+      # The same hooks for GitHub Copilot (CLI and VS Code agent mode), as a
+      # user-level hooks file. Bound over the persisted ~/.copilot volume, so
+      # the volume can't hide it.
+      - type: bind
+        source: ../modes/hooks/copilot.json
+        target: /home/vscode/.copilot/hooks/agent-modes.json
+        read_only: true
 
       # Skills are bound per skill into each `install-skills-for` folder by
       # compose.local.yaml (see apply.sh).
