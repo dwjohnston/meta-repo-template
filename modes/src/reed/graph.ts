@@ -7,12 +7,12 @@
 //     events.jsonl    # append-only log of every operation
 //     draft.md        # the ONE file the agent writes
 //     nodes/<id>.md   # each exchange's last ingested draft, for reading back
-//     index.html      # rendered view (render.ts)
+//     conversation.md # rendered view (render.ts)
 //
 // IDs:  n7   an exchange: one user prompt + the agent's reply
 //       n7b  option B offered in n7's reply (`## option: ...`)
 //       q3   an open question raised in a reply (`?? ...`)
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ensureModesDir, hash, modesDir, readJson, writeJson } from "../state.ts";
 
@@ -67,10 +67,14 @@ export type Graph = {
   seq: number;
   qseq: number;
   focus: string | null;
+  /** Tip of the active branch: the newest reply, unless set with `:active`. Revisions don't move it. */
+  active?: string | null;
   nodes: Record<string, Exchange | Option>;
   questions: Record<string, Question>;
   decisions: { at: string; option: string; note?: string }[];
   pending?: Pending;
+  /** Up to 3 nodes pulled to the bottom of the view, side by side (`:stage`). */
+  staged?: string[];
 };
 
 export const now = () => new Date().toISOString();
@@ -87,7 +91,7 @@ export const paths = (root: string, name: string) => {
     events: join(dir, "events.jsonl"),
     draft: join(dir, "draft.md"),
     nodes: join(dir, "nodes"),
-    html: join(dir, "index.html"),
+    view: join(dir, "conversation.md"),
   };
 };
 
@@ -234,7 +238,73 @@ export function newExchange(g: Graph, prompt: string, parent = g.focus): Exchang
   };
   g.nodes[id] = ex;
   g.focus = id;
+  g.active = id;
   return ex;
+}
+
+/** Tip of the active branch: g.active, else the newest exchange. */
+export function activeTip(g: Graph): string | null {
+  if (g.active && g.nodes[g.active]) return g.active;
+  const all = exchanges(g).sort((a, b) => cmpId(a.id, b.id));
+  return all.length ? all[all.length - 1].id : null;
+}
+
+/** The newest exchange, for `:delete` with no id. */
+export function newestExchange(g: Graph): string | undefined {
+  const all = exchanges(g).sort((a, b) => cmpId(a.id, b.id));
+  return all[all.length - 1]?.id;
+}
+
+/**
+ * Delete an exchange that nothing has been built on: its options, the
+ * questions it raised and the decisions on its options go with it; questions it
+ * closed open again. Returns an error, or undefined on success.
+ */
+export function deleteExchange(root: string, g: Graph, id: string): string | undefined {
+  return removeExchange(root, g, id, false);
+}
+
+/**
+ * Splice an exchange out of a chain: like delete, but its one child reply (if
+ * any) moves up to its parent. Refuses a branch point: more than one child
+ * reply, or a reply built under one of its options.
+ */
+export function spliceExchange(root: string, g: Graph, id: string): string | undefined {
+  return removeExchange(root, g, id, true);
+}
+
+function removeExchange(root: string, g: Graph, id: string, splice: boolean): string | undefined {
+  const ex = g.nodes[id];
+  if (!ex || ex.kind !== "exchange") return `${id} is not a reply`;
+  const opts = children(g, id).filter((c): c is Option => c.kind === "option");
+  const direct = children(g, id).filter((c): c is Exchange => c.kind === "exchange");
+  const underOpts = opts.flatMap((o) => children(g, o.id));
+  let child: Exchange | undefined;
+  if (splice) {
+    if (underOpts.length) return `${id} is a branch point (replies under its options: ${underOpts.map((b) => b.id).join(", ")}): can't splice`;
+    if (direct.length > 1) return `${id} is a branch point (replies ${direct.map((b) => b.id).join(", ")}): can't splice`;
+    child = direct[0];
+  } else if (direct.length || underOpts.length) {
+    return `${id} has replies under it (${[...direct, ...underOpts].map((b) => b.id).join(", ")}): delete those first, :splice it, or mark it :dead`;
+  }
+  if (child) child.parent = ex.parent;
+  for (const o of opts) delete g.nodes[o.id];
+  const gone = new Set([id, ...opts.map((o) => o.id)]);
+  g.decisions = g.decisions.filter((d) => !gone.has(d.option));
+  for (const q of Object.values(g.questions)) {
+    if (q.raisedBy === id) delete g.questions[q.id];
+    else if (q.closedBy === id) {
+      q.status = "open";
+      delete q.resolution;
+      delete q.closedBy;
+    }
+  }
+  delete g.nodes[id];
+  if (g.pending?.target === id) delete g.pending;
+  if (g.focus && gone.has(g.focus)) g.focus = child?.id ?? ex.parent;
+  if (g.active && gone.has(g.active)) g.active = child?.id ?? null;
+  rmSync(join(paths(root, g.name).nodes, `${id}.md`), { force: true });
+  return undefined;
 }
 
 export type ParsedDraft = {

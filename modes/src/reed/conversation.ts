@@ -2,7 +2,7 @@
 import { relative } from "node:path";
 import { readState, writeState } from "../state.ts";
 import {
-  ancestry, decide, draftChanged, ingest, loadGraph, newExchange, oneLine, openQuestions, owningExchange,
+  activeTip, ancestry, decide, deleteExchange, spliceExchange, draftChanged, newestExchange, ingest, loadGraph, newExchange, oneLine, openQuestions, owningExchange,
   paths, prepareDraft, readDraft, resolveRef, saveGraph, setStatus, draftHeader,
   type Exchange, type Graph,
 } from "./graph.ts";
@@ -87,7 +87,7 @@ export function onPrompt(root: string, prompt: string): PromptResult {
   let g = openGraph(root);
   settlePending(root, g);
   const parsed = parsePrefix(prompt);
-  const view = () => paths(root, g.name).html;
+  const view = () => paths(root, g.name).view;
 
   if (parsed.kind === "command") {
     const msg = runCommand(root, g, parsed.name, parsed.args, parsed.rest);
@@ -173,10 +173,55 @@ function runCommand(root: string, g: Graph, name: string, args: string[], rest: 
       render(root, ng);
       return `conversation ${q(nm)} (${Object.keys(ng.nodes).length ? "existing" : "new"})`;
     }
+    case "delete": {
+      const id = args[0] ? ref(args[0]) : newestExchange(g);
+      if (!id) return args[0] ? `no node ${args[0]}` : "nothing to delete";
+      const err = deleteExchange(root, g, id);
+      if (err) return err;
+      saveGraph(root, g, { op: "delete", id });
+      return `${id} deleted. Focus → ${breadcrumb(g, g.focus)}`;
+    }
+    case "splice": {
+      const id = args[0] ? ref(args[0]) : undefined;
+      if (!id) return args[0] ? `no node ${args[0]}` : "usage: :splice <id>";
+      const err = spliceExchange(root, g, id);
+      if (err) return err;
+      saveGraph(root, g, { op: "splice", id });
+      return `${id} spliced out. Focus → ${breadcrumb(g, g.focus)}`;
+    }
+    case "end": {
+      g.focus = activeTip(g);
+      saveGraph(root, g, { op: "focus", id: g.focus });
+      return `focus → end of the active branch: ${breadcrumb(g, g.focus)}`;
+    }
+    case "active": {
+      const id = ref(args[0]);
+      if (!id || !g.nodes[id]) return `no node ${args[0] ?? "in focus"}`;
+      g.active = id;
+      saveGraph(root, g, { op: "active", id });
+      return `active branch → ${breadcrumb(g, id)}`;
+    }
+    case "stage": {
+      if (!args.length) {
+        delete g.staged;
+        saveGraph(root, g, { op: "stage" });
+        return "nothing pulled to the bottom";
+      }
+      if (args.length > 3) return "usage: :stage <id> [id] [id] (1-3 nodes)";
+      const ids: string[] = [];
+      for (const a of args) {
+        const id = resolveRef(g, a);
+        if (!id || !g.nodes[id]) return `no node ${a}`;
+        if (!ids.includes(id)) ids.push(id);
+      }
+      g.staged = ids;
+      saveGraph(root, g, { op: "stage", id: ids.join(",") });
+      return `${ids.join(", ")} pulled to the bottom, side by side (:stage alone puts them back)`;
+    }
     case "map":
-      return `focus → ${breadcrumb(g, g.focus)}\n${openQuestionsLine(g)}`;
+      return `focus → ${breadcrumb(g, g.focus)}\nactive → ${breadcrumb(g, activeTip(g))}\n${openQuestionsLine(g)}`;
     default:
-      return "prefixes: @n4 …, @B …, = …, @n4= …, ^ …, :dead [id], :decide <opt>, :close <q>, :reopen <id>, :map, :new <name>, :conv <name>";
+      return "prefixes: @n4 …, @B …, = …, @n4= …, ^ …, :dead [id], :decide <opt>, :close <q>, :reopen <id>, :delete [id], :splice <id>, :end, :active [id], :stage <ids>, :map, :new <name>, :conv <name>";
   }
 }
 
@@ -226,12 +271,35 @@ export function onStop(root: string, lastMessage: string, stopHookActive: boolea
   return {};
 }
 
+/**
+ * The conversation part of `/mode` status, for the user rather than the agent:
+ * one emoji label per line, the focus as its title plus ancestor ids, paths
+ * relative to the project, one line per open question.
+ */
+export function humanStatus(root: string): string[] {
+  const g = openGraph(root);
+  const p = paths(root, g.name);
+  const chain = ancestry(g, g.focus);
+  const at = chain.pop();
+  const lines = [
+    at ? `  📍 at       ${at.id}  ${oneLine(at.kind === "option" ? `option: ${at.title}` : at.title, 60)}` : "  📍 at       (start of conversation)",
+  ];
+  if (chain.length) lines.push(`              ↳ ${chain.map((n) => n.id).join(" › ")}`);
+  const tip = activeTip(g);
+  if (tip && tip !== g.focus) lines.push(`  ▶️ active   ${tip}  (:end jumps there)`);
+  lines.push(`  👁 view     ${relative(root, p.view)}`);
+  const open = openQuestions(g);
+  lines.push("", open.length ? `  ❓ open questions (${open.length})` : "  ✅ no open questions");
+  for (const x of open) lines.push(`    ${x.id.padEnd(4)}${oneLine(x.text, 64)}`);
+  return lines;
+}
+
 /** Context for the start of a session: where the conversation is. */
 export function sessionContext(root: string): string {
   const g = openGraph(root);
   return [
     `Reed conversation ${q(g.name)}. Draft (the only file you write for replies): ${paths(root, g.name).draft}`,
-    `View: ${paths(root, g.name).html}`,
+    `View: ${paths(root, g.name).view}`,
     `Focus: ${breadcrumb(g, g.focus)}`,
     openQuestionsLine(g),
   ].join("\n");

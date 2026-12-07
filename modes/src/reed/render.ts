@@ -1,157 +1,235 @@
-// Deterministic HTML view of a reed conversation. Self-contained: no network,
-// no build. Reloads itself when served over http (e.g. VS Code Live Preview).
+// Deterministic markdown view of a reed conversation (conversation.md). Open it
+// in a markdown preview; it refreshes as the file changes.
 import { writeFileSync } from "node:fs";
 import {
-  ancestry, children, openQuestions, oneLine, paths,
+  activeTip, ancestry, children, openQuestions, oneLine, paths,
   type Exchange, type Graph, type Option, type Question,
 } from "./graph.ts";
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-function md(text: string): string {
-  const B = (globalThis as any).Bun;
-  if (B?.markdown?.html) return B.markdown.html(text, { tagFilter: true });
-  return `<pre>${esc(text)}</pre>`;
-}
+// Inline styles only: markdown previews keep `style` attributes but may drop
+// <style> blocks. Translucent grays work on light and dark themes alike.
+const C = {
+  line: "rgba(127,127,127,.35)",
+  tint: "rgba(127,127,127,.10)",
+  mut: "opacity:.65",
+  focus: "#3b82f6",
+  active: "#8b5cf6",
+  option: "#d97706",
+  ok: "#16a34a",
+  q: "#d97706",
+};
 
-/** Mark `?? question` lines with their q-ids, so they stand out and link to the sidebar. */
-function bodyHtml(g: Graph, ex: Exchange, text: string): string {
+const badge = (id: string, bg = "rgba(127,127,127,.55)") =>
+  `<span style="font:600 11px ui-monospace,monospace;background:${bg};color:#fff;border-radius:4px;padding:1px 6px">${id}</span>`;
+const pill = (text: string, color: string) =>
+  `<span style="font-size:11px;border:1px solid ${color};color:${color};border-radius:10px;padding:0 7px;margin-left:6px">${text}</span>`;
+
+/** HTML text on one line: a blank line would end the HTML block in markdown. */
+const inline = (s: string) => esc(s.trim()).replace(/\n/g, "<br>");
+
+/** Mark `?? question` lines with their q-ids, so they stand out and match the list at the top. */
+function body(g: Graph, ex: Exchange, text: string): string {
   const mine = Object.values(g.questions).filter((q) => q.raisedBy === ex.id);
-  const marked = text.replace(/^(\s*(?:[-*]\s+)?)\?\?\s+(.+)$/gm, (_m, lead, q) => {
+  return text.replace(/^(\s*(?:[-*]\s+)?)\?\?\s+(.+)$/gm, (_m, lead, q) => {
     const hit = mine.find((x) => x.text.trim() === String(q).trim());
     return `${lead}❓ **${hit ? hit.id : "?"}** ${q}`;
-  });
-  return md(marked);
+  }).trim();
 }
 
 const STATUS_LABEL: Record<string, string> = {
   open: "", explored: "explored", dead: "dead end", decided: "decided", superseded: "superseded",
 };
+const STATUS_COLOR: Record<string, string> = {
+  explored: "rgba(127,127,127,.9)", dead: "rgba(127,127,127,.9)", decided: C.ok, superseded: "rgba(127,127,127,.9)",
+};
 
-function refButtons(id: string, revisable: boolean): string {
-  const b = (label: string, text: string, title: string) =>
-    `<button class="ref" data-copy="${esc(text)}" title="${esc(title)}">${esc(label)}</button>`;
-  return b(`@${id}`, `@${id} `, "Copy: ask a follow-up under this node") +
-    (revisable ? b("revise", `@${id}= `, "Copy: revise this reply in place") : "") +
-    b("dead", `:dead ${id}`, "Copy: mark as a dead end");
+function tags(g: Graph, id: string, status: string, rev = 0): string {
+  return [
+    rev ? pill(`rev ${rev}`, "rgba(127,127,127,.9)") : "",
+    STATUS_LABEL[status] ? pill(STATUS_LABEL[status], STATUS_COLOR[status]) : "",
+    g.focus === id ? pill("◀ focus", C.focus) : "",
+    activeTip(g) === id ? pill("▶ active end", C.active) : "",
+  ].join("");
 }
 
-function renderOption(g: Graph, o: Option): string {
-  const kids = children(g, o.id).map((c) => renderNode(g, c)).join("");
-  const cls = `option s-${o.status}${g.focus === o.id ? " focus" : ""}`;
-  const inner = `<div class="head"><span class="id">${o.id}</span><span class="kind">option</span>
-    <span class="title">${esc(o.title)}</span><span class="status">${STATUS_LABEL[o.status]}</span>${refButtons(o.id, false)}</div>
-    ${o.body ? `<div class="body">${md(o.body)}</div>` : ""}${kids ? `<div class="kids">${kids}</div>` : ""}`;
-  return o.status === "dead" || o.status === "superseded"
-    ? `<details class="${cls}" id="${o.id}"><summary>${o.id} · ${esc(o.title)} · ${STATUS_LABEL[o.status]}</summary>${inner}</details>`
-    : `<section class="${cls}" id="${o.id}">${inner}</section>`;
+/** Prefixes to copy into the chat for this node, small and muted on the right. */
+const refs = (id: string, revisable: boolean) =>
+  `<span style="float:right;font-size:11px;${C.mut}">` +
+  [`<code>@${id} …</code>`, revisable ? `<code>@${id}= …</code>` : "", `<code>:dead ${id}</code>`].filter(Boolean).join(" ") +
+  `</span>`;
+
+/** A styled box around markdown content. Blank lines keep the markdown inside alive. */
+const box = (id: string, style: string, head: string, inner: string) =>
+  `<div id="${id}" style="${style}">\n\n${head}\n\n${inner}\n\n</div>`;
+
+/** Dead and superseded nodes fold away; the rest are shown. */
+/**
+ * Dead and superseded nodes fold away into one compact line, everything built
+ * on them included; the rest are shown.
+ */
+function fold(g: Graph, id: string, status: string, title: string, inner: string): string {
+  if (status !== "dead" && status !== "superseded") return inner;
+  const hidden = size(g, id) - 1 - children(g, id).filter((c) => c.kind === "option").length;
+  const more = hidden > 0 ? ` · +${hidden} repl${hidden === 1 ? "y" : "ies"}` : "";
+  const icon = status === "dead" ? "💀" : "↺";
+  return `<details style="opacity:.55;margin:2px 0;font-size:12px"><summary style="cursor:pointer;padding:1px 0">` +
+    `${icon} <code>${id}</code> ${esc(title)} · <i>${STATUS_LABEL[status]}</i>${more}</summary>\n\n${inner}\n\n</details>`;
 }
 
-function renderExchange(g: Graph, ex: Exchange): string {
-  const opts = children(g, ex.id).filter((c): c is Option => c.kind === "option");
-  const follow = children(g, ex.id).filter((c): c is Exchange => c.kind === "exchange");
-  const pending = g.pending?.target === ex.id;
-  const cls = `exchange s-${ex.status}${g.focus === ex.id ? " focus" : ""}`;
-  const reply = pending && ex.rev === 0 && !ex.source
-    ? `<div class="body waiting">…writing</div>`
-    : `<div class="body">${bodyHtml(g, ex, ex.body)}</div>`;
-  const inner = `<div class="prompt"><span class="id">${ex.id}</span>${ex.rev ? `<span class="rev">rev ${ex.rev}</span>` : ""}
-      <span class="status">${STATUS_LABEL[ex.status]}</span>${refButtons(ex.id, true)}
-      <div class="ptext">${esc(ex.prompt)}</div></div>
-    ${reply}
-    ${ex.chat ? `<details class="chat"><summary>also said in chat</summary>${md(ex.chat)}</details>` : ""}
-    ${ex.history.length ? `<details class="hist"><summary>${ex.history.length} earlier version(s)</summary>${ex.history.map((h, i) => `<div class="old"><b>rev ${i}</b>${md(h.source)}</div>`).join("")}</details>` : ""}
-    ${opts.length ? `<div class="options">${opts.map((o) => renderOption(g, o)).join("")}</div>` : ""}`;
-  const self = ex.status === "dead" || ex.status === "superseded"
-    ? `<details class="${cls}" id="${ex.id}"><summary>${ex.id} · ${esc(oneLine(ex.prompt))} · ${STATUS_LABEL[ex.status]}</summary>${inner}</details>`
-    : `<article class="${cls}" id="${ex.id}">${inner}</article>`;
-  // A single follow-up continues at the same level; several are branches.
-  if (follow.length === 1) return self + renderNode(g, follow[0]);
-  if (follow.length > 1) return self + `<div class="branches">${follow.map((f) => `<div class="branch">${renderNode(g, f)}</div>`).join("")}</div>`;
-  return self;
+function renderOption(g: Graph, o: Option, bottom = false): string {
+  const color = o.status === "decided" ? C.ok : C.option;
+  const focus = g.focus === o.id ? `;outline:2px solid ${C.focus};outline-offset:2px` : "";
+  const head = `<div>${refs(o.id, false)}${badge(o.id, color)} <span style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;${C.mut}">option</span> <b>${esc(o.title)}</b>${tags(g, o.id, o.status)}</div>`;
+  const kids = children(g, o.id).map((c) => renderNode(g, c));
+  if (onStage(g, o.id) && !bottom) return [stub(o.id, `option: ${oneLine(o.title, 60)}`), ...kids].join("\n\n");
+  if (bottom) kids.length = 0;
+  const inner = [o.body ? o.body.trim() : "", ...kids].filter(Boolean).join("\n\n");
+  const self = box(o.id, `border-left:4px solid ${color};background:${C.tint};border-radius:0 8px 8px 0;padding:6px 12px;margin:10px 0 10px 12px${focus}`, head, inner);
+  return fold(g, o.id, o.status, `option: ${oneLine(o.title, 60)}`, self);
 }
 
-function renderNode(g: Graph, n: Exchange | Option): string {
-  return n.kind === "exchange" ? renderExchange(g, n) : renderOption(g, n);
+function renderExchange(g: Graph, ex: Exchange, bottom = false): string {
+  const kids = children(g, ex.id);
+  const opts = kids.filter((c): c is Option => c.kind === "option");
+  const follow = kids.filter((c): c is Exchange => c.kind === "exchange");
+  if (onStage(g, ex.id) && !bottom) return stub(ex.id, oneLine(ex.prompt, 60)) + followUps(g, ex, follow);
+  const pending = g.pending?.target === ex.id && ex.rev === 0 && !ex.source;
+  const focused = g.focus === ex.id;
+  const head = `<div style="background:${C.tint};margin:-10px -14px 0;padding:8px 14px;border-radius:9px 9px 0 0;border-bottom:1px solid ${C.line}">` +
+    `${refs(ex.id, true)}${badge(ex.id, focused ? C.focus : undefined)}${tags(g, ex.id, ex.status, ex.rev)}` +
+    `<div style="margin-top:4px;font-style:italic">${inline(ex.prompt)}</div></div>`;
+  const parts = [
+    pending ? "<i style=\"opacity:.6\">…writing</i>" : body(g, ex, ex.body),
+    ex.chat ? `<details style="${C.mut}"><summary>also said in chat</summary>\n\n${ex.chat.trim()}\n\n</details>` : "",
+    ex.history.length
+      ? `<details style="${C.mut}"><summary>${ex.history.length} earlier version(s)</summary>\n\n${ex.history.map((v, i) => `**rev ${i}**\n\n${v.source.trim()}`).join("\n\n---\n\n")}\n\n</details>`
+      : "",
+    ...opts.map((o) => renderOption(g, o)),
+  ];
+  const border = focused ? `2px solid ${C.focus}` : `1px solid ${C.line}`;
+  // The active branch has a violet edge on the left, wherever the focus is.
+  const onActive = activePath(g).has(ex.id) ? `;box-shadow:-5px 0 0 ${C.active}` : "";
+  const self = box(ex.id, `display:flow-root;border:${border};border-radius:10px;padding:10px 14px;margin:14px 0${onActive}`, head, parts.filter(Boolean).join("\n\n"));
+  // A dead exchange folds away together with every reply under it.
+  if (bottom) return self;
+  return fold(g, ex.id, ex.status, oneLine(ex.prompt, 60), self + followUps(g, ex, follow));
+}
+
+function followUps(g: Graph, ex: Exchange, follow: Exchange[]): string {
+  // A single follow-up continues at the same level. Several are branches: the
+  // main one (the active branch, else the focus's, else the biggest) flows down the page, and the
+  // others float in a column on its left. Each node box is its own block
+  // formatting context, so the main branch's boxes sit beside that column and
+  // widen to full width once they are past it: the long branch wraps around.
+  if (follow.length === 1) return `\n\n${renderNode(g, follow[0])}`;
+  if (follow.length > 1) {
+    const main = mainBranch(g, follow);
+    const label = (f: Exchange) =>
+      `<div style="font-size:12px;${C.mut}">branch ${follow.indexOf(f) + 1} of ${follow.length} from ${ex.id}</div>`;
+    const others = follow.filter((f) => f !== main);
+    const side = others.map((f) =>
+      `<div style="border-left:2px dashed ${C.line};padding-left:10px;margin-bottom:10px">\n\n${label(f)}\n\n${renderNode(g, f)}\n\n</div>`);
+    return `\n\n<div style="float:left;width:340px;max-width:45%;margin-right:16px">\n\n${side.join("\n\n")}\n\n</div>\n\n` +
+      `${label(main)}\n\n${renderNode(g, main)}\n\n<div style="clear:both"></div>`;
+  }
+  return "";
+}
+
+/** Nodes in n's subtree, n included. */
+/** Where a `:stage` node used to be: a one-line pointer to the bottom. */
+const stub = (id: string, title: string) =>
+  `<div style="font-size:12px;${C.mut};margin:8px 0">⤓ <a href="#${id}"><code>${id}</code></a> ${esc(title)} · on stage at the bottom</div>`;
+
+const onStage = (g: Graph, id: string) => !!g.staged?.includes(id);
+
+/**
+ * The `:stage` nodes, side by side at the bottom, in equal columns. A grid with
+ * minmax(0,1fr) holds the widths even when one node has a wide table; that
+ * table scrolls inside its own column.
+ * Only the nodes: their replies stay in the tree. */
+function stageRow(g: Graph): string {
+  const ids = (g.staged ?? []).filter((id) => g.nodes[id]);
+  if (!ids.length) return "";
+  const cols = ids.map((id) => `<div style="min-width:0;overflow-x:auto">\n\n${renderNode(g, g.nodes[id], true)}\n\n</div>`);
+  return `## On stage\n\n<div style="display:grid;grid-template-columns:repeat(${ids.length},minmax(0,1fr));gap:16px;align-items:start">\n\n${cols.join("\n\n")}\n\n</div>`;
+}
+
+function size(g: Graph, id: string): number {
+  return 1 + children(g, id).reduce((sum, c) => sum + size(g, c.id), 0);
+}
+
+/** Ids from the root to the tip of the active branch. */
+function activePath(g: Graph): Set<string> {
+  return new Set(ancestry(g, activeTip(g)).map((n) => n.id));
+}
+
+/**
+ * The branch that flows down the page: the active one, so the layout holds
+ * still while you revise further back; else the focus's; else the biggest.
+ */
+function mainBranch(g: Graph, follow: Exchange[]): Exchange {
+  const active = activePath(g);
+  const focus = new Set(ancestry(g, g.focus).map((n) => n.id));
+  return follow.find((f) => active.has(f.id)) ?? follow.find((f) => focus.has(f.id)) ??
+    follow.reduce((a, b) => (size(g, b.id) > size(g, a.id) ? b : a));
+}
+
+function renderNode(g: Graph, n: Exchange | Option, bottom = false): string {
+  return n.kind === "exchange" ? renderExchange(g, n, bottom) : renderOption(g, n, bottom);
 }
 
 function questionItem(q: Question): string {
-  return `<li class="q-${q.status}"><a href="#${q.raisedBy}"><b>${q.id}</b></a> ${esc(q.text)}
-    ${q.status === "closed" ? `<div class="res">✓ ${esc(q.resolution || "closed")}${q.closedBy ? ` <a href="#${q.closedBy}">${q.closedBy}</a>` : ""}</div>` : `<button class="ref" data-copy=":close ${q.id} " title="Copy: close this question">close</button>`}</li>`;
+  return q.status === "closed"
+    ? `- ~~**${q.id}**~~ ${q.text} — ✓ ${q.resolution || "closed"}${q.closedBy ? ` ([${q.closedBy}](#${q.closedBy}))` : ""}`
+    : `- ❓ **${q.id}** ${q.text} — from [${q.raisedBy}](#${q.raisedBy}) · \`:close ${q.id} …\``;
 }
 
-export function renderHtml(g: Graph): string {
-  const crumbs = ancestry(g, g.focus)
-    .map((n) => `<a href="#${n.id}">${n.id}</a> <span>${esc(n.kind === "option" ? n.title : n.title)}</span>`)
-    .join(" › ");
+/**
+ * Markdown view of a reed conversation, styled with inline HTML: each node is
+ * a box, options hang off their exchange with a colored edge, the focus is
+ * outlined in blue. Reply bodies stay markdown. No script: markdown previews
+ * strip it, and the editor's preview refreshes on its own.
+ */
+export function renderMarkdown(g: Graph): string {
+  const crumbs = ancestry(g, g.focus).map((n) => `[${n.id}](#${n.id})`).join(" › ");
   const open = openQuestions(g);
   const closed = Object.values(g.questions).filter((q) => q.status === "closed");
   const decisions = g.decisions.map((d) => {
     const o = g.nodes[d.option] as Option | undefined;
-    return `<li><a href="#${d.option}">${d.option}</a> ${esc(o?.title ?? "")}${d.note ? ` — ${esc(d.note)}` : ""}</li>`;
-  }).join("");
-  const roots = children(g, null).map((n) => renderNode(g, n)).join("");
-  return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>reed · ${esc(g.name)}</title>
-<style>
-:root{--bg:#fbfaf7;--fg:#1d1d1f;--mut:#6b6b70;--line:#e3e0d8;--card:#fff;--focus:#2f6fde;--user:#f1efe8;--dead:#a0a0a5;--ok:#1f8a4c;--q:#b35c00}
-@media (prefers-color-scheme:dark){:root{--bg:#17171a;--fg:#e9e9ec;--mut:#9a9aa2;--line:#2e2e34;--card:#1f1f23;--focus:#6ea0ff;--user:#26262b;--dead:#6a6a70;--ok:#4cc27e;--q:#f0a050}}
-*{box-sizing:border-box}body{margin:0;font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--fg)}
-header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:.6rem 1.2rem;font-size:13px;color:var(--mut)}
-header b{color:var(--fg)}header a{color:var(--focus);text-decoration:none;font-family:ui-monospace,monospace}
-.wrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:1.5rem;padding:1.2rem;max-width:1300px;margin:auto}
-@media (max-width:900px){.wrap{grid-template-columns:1fr}aside{order:-1}}
-aside{position:sticky;top:3.2rem;align-self:start;font-size:13.5px}
-aside h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:1rem 0 .4rem}
-aside ul{list-style:none;padding:0;margin:0}aside li{padding:.35rem 0;border-bottom:1px dashed var(--line)}
-aside a{color:var(--q);text-decoration:none}.q-closed{color:var(--mut)}.res{color:var(--ok);font-size:12.5px}
-article,section,details.exchange,details.option{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:.7rem 0;padding:.2rem 1rem .6rem}
-.focus{outline:2px solid var(--focus);outline-offset:2px}
-.prompt{background:var(--user);margin:0 -1rem;padding:.55rem 1rem;border-radius:10px 10px 0 0;border-bottom:1px solid var(--line)}
-.ptext{white-space:pre-wrap;margin-top:.2rem}
-.id{font:600 12px ui-monospace,monospace;background:var(--fg);color:var(--bg);border-radius:4px;padding:1px 6px;margin-right:.4rem}
-.kind{font-size:11px;text-transform:uppercase;color:var(--mut);margin-right:.4rem}.title{font-weight:600}
-.rev,.status{font-size:11.5px;color:var(--mut);margin-right:.4rem}.s-decided>.head .status,.s-decided .status{color:var(--ok);font-weight:600}
-.ref{font:11px ui-monospace,monospace;border:1px solid var(--line);background:transparent;color:var(--mut);border-radius:5px;padding:0 5px;margin-left:.25rem;cursor:pointer;float:right}
-.ref:hover{color:var(--focus);border-color:var(--focus)}.ref.copied{color:var(--ok)}
-.options{display:grid;gap:.2rem;margin-top:.4rem}.option{border-left:4px solid var(--q)}.option.s-decided{border-left-color:var(--ok)}
-.option .head{padding:.45rem 0}
-.branches{display:flex;gap:1rem;overflow-x:auto;padding-bottom:.4rem}.branch{flex:1 0 380px;border-left:2px solid var(--line);padding-left:.8rem}
-.kids{border-left:2px solid var(--line);padding-left:.8rem}
-details>summary{cursor:pointer;color:var(--dead);padding:.4rem 0}.s-dead,.s-superseded{opacity:.75}
-.waiting{color:var(--mut);font-style:italic}.chat,.hist{font-size:13.5px;color:var(--mut);margin-top:.4rem}
-.old{border-top:1px dashed var(--line);margin-top:.4rem}
-pre{background:var(--user);padding:.6rem;border-radius:6px;overflow-x:auto}code{font-family:ui-monospace,monospace;font-size:.92em}
-table{border-collapse:collapse}td,th{border:1px solid var(--line);padding:.25rem .5rem}
-.empty{color:var(--mut);padding:2rem 0}
-</style></head><body>
-<header><b>reed · ${esc(g.name)}</b> &nbsp; focus: ${crumbs || "<i>none yet</i>"} &nbsp;·&nbsp; ${open.length} open question${open.length === 1 ? "" : "s"}</header>
-<div class="wrap"><main>${roots || `<p class="empty">No exchanges yet. Send a prompt in the agent chat.</p>`}</main>
-<aside>
-<h2>Open questions (${open.length})</h2><ul>${open.map(questionItem).join("") || "<li>none</li>"}</ul>
-${decisions ? `<h2>Decisions</h2><ul>${decisions}</ul>` : ""}
-${closed.length ? `<h2>Closed</h2><ul>${closed.map(questionItem).join("")}</ul>` : ""}
-<h2>Prompt prefixes</h2><ul>
-<li><code>@n4 …</code> follow up under n4 &nbsp;<code>@B …</code> option B of the focus</li>
-<li><code>= …</code> revise the focus reply in place &nbsp;<code>@n4= …</code> revise n4</li>
-<li><code>^</code> back to the parent &nbsp;<code>:dead [id]</code> dead end</li>
-<li><code>:decide n4b [note]</code> &nbsp;<code>:close q3 [note]</code> &nbsp;<code>:map</code></li></ul>
-</aside></div>
-<script>
-document.addEventListener("click",e=>{const b=e.target.closest("[data-copy]");if(!b)return;e.preventDefault();
-navigator.clipboard.writeText(b.dataset.copy).then(()=>{b.classList.add("copied");setTimeout(()=>b.classList.remove("copied"),900)})});
-const f=document.querySelector(".focus");if(f&&!location.hash)f.scrollIntoView({block:"center"});
-if(location.protocol.startsWith("http")){let last=null;setInterval(async()=>{try{const r=await fetch(location.href,{method:"HEAD",cache:"no-store"});
-const m=r.headers.get("last-modified")||r.headers.get("etag");if(last&&m&&m!==last)location.reload();last=m}catch{}},2000)}
-</script></body></html>
-`;
+    return `- ✓ [${d.option}](#${d.option}) ${o?.title ?? ""}${d.note ? ` — ${d.note}` : ""}`;
+  });
+  const roots = children(g, null).map((n) => renderNode(g, n)).join("\n\n");
+  return [
+    `# reed · ${g.name}`,
+    `**Focus:** ${crumbs || "_none yet_"} · ${open.length} open question${open.length === 1 ? "" : "s"}`,
+    activeTip(g) ? `<span style="color:${C.active}">**▶ Active branch ends at [${activeTip(g)}](#${activeTip(g)})**</span> · \`:end\` jumps there` : "",
+    open.length ? `## Open questions\n\n${open.map(questionItem).join("\n")}` : "",
+    decisions.length ? `## Decisions\n\n${decisions.join("\n")}` : "",
+    closed.length ? `<details><summary>Closed questions (${closed.length})</summary>\n\n${closed.map(questionItem).join("\n")}\n\n</details>` : "",
+    `## Conversation`,
+    roots || "_No exchanges yet. Send a prompt in the agent chat._",
+    stageRow(g),
+    [
+      "<details><summary>Prompt prefixes</summary>\n",
+      "| Prefix | Effect |\n|---|---|",
+      "| `@n4 …` | follow up under n4 |\n| `@B …` | under option B of the focus |",
+      "| `= …` / `@n4= …` | revise the focus / n4 in place |\n| `^` | back to the parent |",
+      "| `:dead [id]` | dead end |\n| `:decide n4b [note]` | choose an option |",
+      "| `:close q3 [note]` | close a question |\n| `:delete [id]` | delete a reply (default: the newest) |\n| `:splice <id>` | remove a reply from a chain; its child moves up |",
+      "| `:end` | focus → end of the active branch |\n| `:active [id]` | switch the active branch to the thread ending at id |",
+      "| `:stage n4 n7` | pull 1-3 nodes to the bottom, side by side; `:stage` alone clears |",
+      "| `:map` | show focus, active branch, open questions |",
+      "\n</details>",
+    ].join("\n"),
+  ].filter(Boolean).join("\n\n") + "\n";
 }
 
 export function render(root: string, g: Graph): string {
-  const p = paths(root, g.name).html;
-  writeFileSync(p, renderHtml(g));
+  const p = paths(root, g.name).view;
+  writeFileSync(p, renderMarkdown(g));
   return p;
 }
 

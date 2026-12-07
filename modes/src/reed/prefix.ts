@@ -12,13 +12,18 @@
 //   :decide <opt> [note]   mark an option decided; its open siblings become explored
 //   :close <q> [note]      close an open question
 //   :reopen <id>    clear a dead/explored/decided status
+//   :delete [id]    delete a reply nothing is built on (default: the newest)
+//   :splice <id>    remove a mid-chain reply; its one child moves up to its parent
+//   :end            jump the focus to the tip of the active branch
+//   :active [id]    make id (default: the focus) the active branch's tip
+//   :stage <id> [id] [id]  pull 1-3 nodes to the bottom, side by side; :stage alone clears
 //   :map            print where the view is
 //   :new <name>     start a new conversation;  :conv <name>  switch to one
 export type Parsed =
   | { kind: "command"; name: string; args: string[]; rest: string }
   | { kind: "prompt"; op: "new" | "revise"; ref?: string; up: number; text: string };
 
-const COMMANDS = new Set(["dead", "decide", "close", "reopen", "map", "new", "conv", "help"]);
+const COMMANDS = new Set(["dead", "decide", "close", "reopen", "map", "new", "conv", "help", "delete", "splice", "end", "active", "stage"]);
 
 export function parsePrefix(prompt: string): Parsed {
   const p = prompt.trim();

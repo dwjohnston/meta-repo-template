@@ -15,43 +15,62 @@ const USAGE = `mode: agent modes for this project (state in ${DIR_NAME}/, gitign
   mode off                 turn every mode off
 
   reed conversation:
-  mode reed view           path of the rendered conversation (open it in a browser / Live Preview)
+  mode reed view           path of the rendered conversation (open it in the markdown preview)
   mode reed <prefix…>      run a navigation prefix without a model turn, e.g.
                            mode reed :dead n4 · mode reed @n3 · mode reed :close q2 done
                            mode reed :new topic-b · mode reed :conv main · mode reed :map
 
 Changes reach running sessions on their next prompt.`;
 
+/** One emoji per axis, as a label at the start of its status line. */
+const AXIS_EMOJI: Record<string, string> = { commit: "💾", reed: "🌿" };
+
 function status(root: string): string {
   const s = readState(root);
   const catalog = loadCatalog();
-  const lines = [`project: ${root}`];
+  const lines = [`🧭 mode · ${root}`];
   for (const axis of Object.values(catalog)) {
     const v = s.modes[axis.name];
-    lines.push(`  ${axis.name.padEnd(8)} ${v ? `${v} — ${axis.values[v]?.summary ?? "(unknown value)"}` : "off"}`);
+    const icon = v ? (AXIS_EMOJI[axis.name] ?? "🔧") : "·";
+    lines.push(`  ${icon} ${axis.name.padEnd(8)} ${v ? `${v} — ${axis.values[v]?.summary ?? "(unknown value)"}` : "off"}`);
   }
-  if (s.modes.reed === "conversation") lines.push("", reed.sessionContext(root));
+  if (s.modes.reed === "conversation") lines.push(`  🗂 conversation "${reed.conversationName(root)}"`, ...reed.humanStatus(root));
   return lines.join("\n");
 }
 
-export function main(argv: string[]): number {
-  const root = findRoot(startDir());
+/** Where the CLI prints. The hook passes its own to capture the output. */
+export type IO = { out: (s: string) => void; err: (s: string) => void };
+const consoleIO: IO = { out: (s) => console.log(s), err: (s) => console.error(s) };
+
+/**
+ * `mode <value>` is shorthand for `mode <axis> <value>` when exactly one axis
+ * has that value, e.g. `mode conversation` → `mode reed conversation`.
+ */
+function expandShorthand(argv: string[], catalog: ReturnType<typeof loadCatalog>): string[] {
+  const [a, ...rest] = argv;
+  if (!a || catalog[a]) return argv;
+  const axes = Object.values(catalog).filter((x) => x.values[a]);
+  return axes.length === 1 ? [axes[0].name, a, ...rest] : argv;
+}
+
+export function main(argv: string[], io: IO = consoleIO, start: string = startDir()): number {
+  const root = findRoot(start);
   const catalog = loadCatalog();
-  const [a, b, ...rest] = argv;
+  const [a, b, ...rest] = expandShorthand(argv, catalog);
 
   if (!a || a === "status") {
-    console.log(existsSync(modesDir(root)) ? status(root) : `project: ${root}\n  no modes set`);
+    io.out(existsSync(modesDir(root)) ? status(root) : `project: ${root}\n  no modes set`);
     return 0;
   }
   if (a === "-h" || a === "--help" || a === "help") {
-    console.log(USAGE);
+    io.out(USAGE);
     return 0;
   }
   if (a === "list") {
     for (const axis of Object.values(catalog)) {
-      console.log(`${axis.name}: ${axis.description}`);
-      for (const v of Object.values(axis.values)) console.log(`  ${v.value.padEnd(14)} ${v.summary}`);
-      console.log(`  ${"off".padEnd(14)} default`);
+      io.out(`${axis.name}: ${axis.description}`);
+      for (const v of Object.values(axis.values)) io.out(`  ${v.value.padEnd(14)} ${v.summary}`);
+      io.out(`  ${"off".padEnd(14)} default`);
     }
     return 0;
   }
@@ -59,13 +78,13 @@ export function main(argv: string[]): number {
     const s = readState(root);
     s.modes = {};
     writeState(root, s);
-    console.log("all modes off");
+    io.out("all modes off");
     return 0;
   }
 
   const axis = catalog[a];
   if (!axis) {
-    console.error(`mode: unknown axis "${a}". Axes: ${Object.keys(catalog).join(", ")}\n\n${USAGE}`);
+    io.err(`mode: unknown axis "${a}". Axes: ${Object.keys(catalog).join(", ")}\n\n${USAGE}`);
     return 2;
   }
 
@@ -73,36 +92,36 @@ export function main(argv: string[]): number {
     ensureModesDir(root);
     if (b === "view") {
       const g = loadGraph(root, reed.conversationName(root));
-      console.log(render(root, g));
+      io.out(render(root, g));
       return 0;
     }
     const r = reed.onPrompt(root, [b, ...rest].join(" "));
     if (r.context) {
-      console.error("mode reed: that is a prompt, not a navigation command. Send it in the agent chat.");
+      io.err("mode reed: that is a prompt, not a navigation command. Send it in the agent chat.");
       return 2;
     }
-    console.log(r.block ?? "");
+    io.out(r.block ?? "");
     return 0;
   }
 
   if (!b) {
-    console.log(`${a}: ${readState(root).modes[a] ?? "off"}`);
+    io.out(`${a}: ${readState(root).modes[a] ?? "off"}`);
     return 0;
   }
   const s = readState(root);
   if (b === "off") delete s.modes[a];
   else if (axis.values[b]) s.modes[a] = b;
   else {
-    console.error(`mode: ${a} has no value "${b}". Values: ${Object.keys(axis.values).join(", ")}, off`);
+    io.err(`mode: ${a} has no value "${b}". Values: ${Object.keys(axis.values).join(", ")}, off`);
     return 2;
   }
   writeState(root, s);
-  console.log(`${a} → ${b}`);
+  io.out(`${a} → ${b}`);
   if (a === "reed" && b === "conversation") {
     const g = loadGraph(root, reed.conversationName(root));
     saveGraph(root, g);
-    console.log(`conversation "${g.name}": ${render(root, g)}`);
-    console.log(`the agent writes each reply to: ${paths(root, g.name).draft}`);
+    io.out(`conversation "${g.name}": ${render(root, g)}`);
+    io.out(`the agent writes each reply to: ${paths(root, g.name).draft}`);
   }
   return 0;
 }

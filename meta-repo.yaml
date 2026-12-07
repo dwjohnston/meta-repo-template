@@ -10,7 +10,7 @@
 
 # The human part of the Compose project name and the prefix on all volume names.
 # Lowercase letters, digits, - and _.
-metarepo_id: "meta-repo-template"
+metarepo_id: "meta2"
 
 # Optional. Appended to make the Compose project name `metarepo_id-metarepo_suffix`,
 # so two checkouts of the same meta-repo never share volumes. Unset, a hash of this
@@ -63,9 +63,9 @@ root: "~/git-workspace"
 # container commits as an agent or bot account rather than as you. Set both keys
 # or neither. Put it here to set it for the whole team, or in
 # meta-repo.local.yaml for one person; the local file wins.
-# git:
-#   name: "blacksheep-bot"
-#   email: "bot@blacksheepcode.com"
+git:
+  name: "blacksheep-bot"
+  email: "bot@blacksheepcode.com"
 
 # ===========================================================================
 # Storage

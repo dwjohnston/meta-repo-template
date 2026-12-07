@@ -21,7 +21,12 @@ $ mode reed off               # turn one axis off
 $ mode off                    # turn everything off
 ```
 
-In Claude Code, `/mode reed conversation` does the same through the `mode` skill.
+In Claude Code, typing `/mode reed conversation` does the same without an agent
+turn: the UserPromptSubmit hook runs the command, blocks the prompt, and shows
+the output as a system message. A value on its own picks its axis when only one
+axis has it (`mode conversation` is `mode reed conversation`). Copilot ignores a
+blocked prompt, so there `/mode` goes through the `mode` skill, which also
+handles requests in plain words ("never commit").
 
 The hooks work in **Claude Code** and **GitHub Copilot** (Copilot CLI and VS Code
 agent mode). Copilot can't do everything Claude Code can, so a few things work
@@ -126,7 +131,7 @@ sequenceDiagram
     H->>A: context: write to draft.md · reply n5 under n1b · branch path · open questions
     A->>D: Write draft.md (the whole reply)
     A->>U: one line: "n5: …"
-    H->>D: Stop: ingest draft → options, ?? questions, ?= closes → graph.json, nodes/n5.md, index.html
+    H->>D: Stop: ingest draft → options, ?? questions, ?= closes → graph.json, nodes/n5.md, conversation.md
     Note over H,A: draft unchanged? Stop is refused once, with "write it to draft.md". Still unchanged? The chat reply is saved as the node.
 ```
 
@@ -166,13 +171,14 @@ node, under "also said in chat".
     events.jsonl        append-only log of every operation
     draft.md            the one file the agent writes
     nodes/n5.md         each reply as last ingested
-    index.html          the view
+    conversation.md     the view: markdown, a little inline HTML
 ```
 
 ### Viewing
 
-Open `.agent-modes/reed/<name>/index.html`. `mode reed view` prints the path.
-In the dev container, right-click it and choose **Live Preview: Show Preview**.
+Open `.agent-modes/reed/<name>/conversation.md` in any markdown preview
+(VS Code: **Open Preview**, Ctrl+Shift+V). It refreshes as replies arrive.
+`mode reed view` prints the path. Each node lists the prefixes that act on it.
 The page reloads itself when served over http, scrolls to the focus, and
 collapses dead ends. The sidebar lists the open questions, decisions, closed
 questions and the prefix cheat sheet.

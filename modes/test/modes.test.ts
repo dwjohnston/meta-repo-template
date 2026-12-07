@@ -8,6 +8,7 @@ import { main as cli } from "../src/cli.ts";
 import { loadGraph, parseDraft, paths } from "../src/reed/graph.ts";
 import { parsePrefix } from "../src/reed/prefix.ts";
 import { commitNeverDeny } from "../src/commit.ts";
+import { readState } from "../src/state.ts";
 
 let root: string;
 const S = { session_id: "s1" };
@@ -162,7 +163,7 @@ describe("reed conversation", () => {
     expect(g.nodes.n1a.kind).toBe("option");
     expect(g.nodes.n1b.title).toBe("SQLite");
     expect(g.questions.q1.text).toBe("How much data?");
-    expect(readFileSync(paths(root, "main").html, "utf8")).toContain("SQLite");
+    expect(readFileSync(paths(root, "main").view, "utf8")).toContain("SQLite");
 
     // "tell me more about A": branch under option A.
     const c2 = ctx(prompt("@A tell me more"))!;
@@ -365,4 +366,174 @@ test("debug log records payloads when debug.jsonl exists", () => {
   handle("PreToolUse", { ...S, tool_name: "Bash", tool_input: { command: "git push" } }, "copilot");
   const line = JSON.parse(readFileSync(join(root, ".agent-modes/debug.jsonl"), "utf8").trim());
   expect(line).toMatchObject({ event: "PreToolUse", host: "copilot", out: { permissionDecision: "deny" } });
+});
+
+describe("/mode typed as a prompt", () => {
+  const blocked = (out: any) => (out?.decision === "block" ? (out.reason as string) : undefined);
+
+  test("runs the command and blocks the prompt, even with no modes dir yet", () => {
+    expect(blocked(prompt("/mode commit never"))).toBe("commit → never");
+    expect(readState(root).modes.commit).toBe("never");
+  });
+
+  test("errors come back as the message too", () => {
+    expect(blocked(prompt("/mode nope"))).toContain('unknown axis "nope"');
+  });
+
+  test("bare /mode shows the status", () => {
+    expect(blocked(prompt("/mode"))).toContain("no modes set");
+  });
+
+  test("a value alone resolves to its axis", () => {
+    expect(blocked(prompt("/mode conversation"))).toContain("reed → conversation");
+  });
+
+  test("other prompts pass through", () => {
+    expect(prompt("/modelist")).toBeUndefined();
+    expect(prompt("please run /mode")).toBeUndefined();
+  });
+
+  test("Copilot is not blocked (it would ignore the block)", () => {
+    expect(handle("UserPromptSubmit", { ...S, prompt: "/mode commit never" }, "copilot")).toBeUndefined();
+  });
+});
+
+describe("reed: active branch, :end, :delete", () => {
+  const reply = (p: string, text: string) => {
+    prompt(p);
+    writeFileSync(draft(), readFileSync(draft(), "utf8") + text);
+    expect(stop("ok")).toBeUndefined();
+  };
+  beforeEach(() => {
+    cli(["reed", "conversation"]);
+    handle("SessionStart", S);
+  });
+
+  test("the newest reply is the active end; revising back doesn't move it; :end returns", () => {
+    reply("one", "A1\n");
+    reply("two", "A2\n");
+    reply("three", "A3\n");
+    reply("@n1= shorter", "A1 short\n");
+    expect(graph().focus).toBe("n1");
+    expect(graph().active).toBe("n3");
+    expect(readFileSync(paths(root, "main").view, "utf8")).toContain("Active branch ends at [n3]");
+    prompt(":end");
+    expect(graph().focus).toBe("n3");
+  });
+
+  test(":delete removes the newest reply and what it raised; reopens what it closed", () => {
+    reply("one", "A1\n?? which?\n");
+    reply("two", "A2\n?= q1 this\n?? more?\n");
+    prompt(":delete");
+    const g = graph();
+    expect(g.nodes.n2).toBeUndefined();
+    expect(g.focus).toBe("n1");
+    expect(g.questions.q1.status).toBe("open");
+    expect(g.questions.q2).toBeUndefined();
+    reply("again", "A3\n");
+    expect(graph().nodes.n3.parent).toBe("n1"); // ids are never reused
+  });
+
+  test(":delete refuses a reply with replies under it", () => {
+    reply("one", "A1\n");
+    reply("two", "A2\n");
+    prompt(":delete n1");
+    expect(graph().nodes.n1).toBeDefined();
+  });
+
+  test(":splice removes a mid-chain reply and moves its child up", () => {
+    reply("one", "A1\n");
+    reply("two", "A2\n?? q?\n");
+    reply("three", "A3\n");
+    prompt(":splice n2");
+    const g = graph();
+    expect(g.nodes.n2).toBeUndefined();
+    expect(g.nodes.n3.parent).toBe("n1");
+    expect(g.focus).toBe("n3");
+    expect(g.questions.q1).toBeUndefined();
+  });
+
+  test(":splice refuses a branch point", () => {
+    reply("one", "A1\n");
+    reply("two", "A2\n");
+    reply("@n1 other", "B\n");
+    prompt(":splice n1");
+    expect(graph().nodes.n1).toBeDefined();
+    expect(graph().nodes.n2.parent).toBe("n1");
+  });
+
+  test(":splice refuses a reply built under one of its options", () => {
+    reply("one", "A1\n## option: X\nx\n");
+    reply("@A go", "B\n");
+    prompt(":splice n1");
+    expect(graph().nodes.n1).toBeDefined();
+  });
+
+  test(":active sets the active end", () => {
+    reply("one", "A1\n");
+    reply("two", "A2\n");
+    reply("@n1 other", "B\n");
+    expect(graph().active).toBe("n3");
+    prompt(":active n2");
+    prompt(":end");
+    expect(graph().focus).toBe("n2");
+  });
+});
+
+describe("reed: folding", () => {
+  beforeEach(() => {
+    cli(["reed", "conversation"]);
+    handle("SessionStart", S);
+  });
+  test(":dead folds the node and every reply under it into one line", () => {
+    for (const [p, t] of [["one", "A1"], ["two", "A2"], ["three", "A3"]]) {
+      prompt(p);
+      writeFileSync(draft(), readFileSync(draft(), "utf8") + t + "\n");
+      stop("ok");
+    }
+    prompt(":dead n2");
+    const view = readFileSync(paths(root, "main").view, "utf8");
+    const open = view.indexOf("<details"), close = view.indexOf("</details>", open);
+    expect(view.slice(open, close)).toContain("+1 reply");
+    expect(view.indexOf('id="n3"')).toBeGreaterThan(open);
+    expect(view.indexOf('id="n3"')).toBeLessThan(close);
+  });
+  test(":stage pulls 1-3 nodes to the bottom side by side; replies stay in the tree", () => {
+    for (const [p, t] of [["one", "A1"], ["two", "A2"], ["@n1 three", "A3"]]) {
+      prompt(p);
+      writeFileSync(draft(), readFileSync(draft(), "utf8") + t + "\n");
+      stop("ok");
+    }
+    const view = () => readFileSync(paths(root, "main").view, "utf8");
+    prompt(":stage n1 n3");
+    expect(loadGraph(root, "main").staged).toEqual(["n1", "n3"]);
+    const v = view(), row = v.indexOf("## On stage");
+    expect(row).toBeGreaterThan(v.indexOf('id="n2"'));
+    expect(v.indexOf('id="n1"')).toBeGreaterThan(row);
+    expect(v.indexOf('id="n3"')).toBeGreaterThan(v.indexOf('id="n1"'));
+    expect(v).toContain("display:grid");
+    expect(v).toContain("on stage at the bottom");
+    expect(prompt(":stage n1 n2 n3 n1").reason ?? "").toBeTruthy();
+    prompt(":stage");
+    expect(loadGraph(root, "main").staged).toBeUndefined();
+    expect(view()).not.toContain("## On stage");
+  });
+});
+
+describe("/mode status view", () => {
+  const blocked = (out: any) => (out?.decision === "block" ? (out.reason as string) : undefined);
+  test("shows emoji labels, the focus title and one line per open question", () => {
+    cli(["reed", "conversation"]);
+    handle("SessionStart", S);
+    prompt("first question");
+    writeFileSync(draft(), readFileSync(draft(), "utf8") + "A1\n?? which way?\n");
+    stop("ok");
+    const out = blocked(prompt("/mode"));
+    expect(out).toContain("🧭 mode");
+    expect(out).toContain("🌿 reed");
+    expect(out).toContain("📍 at       n1  A1");
+    expect(out).toContain("❓ open questions (1)");
+    expect(out).toContain("q1  which way?");
+    expect(out).not.toContain("Draft (the only file");
+  });
 });

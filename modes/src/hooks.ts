@@ -16,6 +16,7 @@ import { loadCatalog } from "./catalog.ts";
 import { commitAlwaysBlock, commitNeverDeny } from "./commit.ts";
 import * as reed from "./reed/conversation.ts";
 import { lastAssistantText } from "./transcript.ts";
+import { main as cli } from "./cli.ts";
 import {
   DIR_NAME, findRoot, hash, modesDir, readSession, readState, startDir, writeSession,
   type State,
@@ -76,7 +77,28 @@ const modesKey = (s: State) => hash(s.modes);
 /** What a hook decided, before it is shaped for a host. */
 export type Result = { context?: string; deny?: string; block?: string };
 
+/**
+ * `/mode …` typed as a prompt: run it here and block the prompt, so the user
+ * gets the command's output as a system message and the agent never sees it.
+ */
+export function modeCommand(prompt: string, start: string): string | undefined {
+  const m = /^\s*\/mode(?:\s+([\s\S]*))?$/.exec(prompt);
+  if (!m) return undefined;
+  const lines: string[] = [];
+  const io = { out: (s: string) => void lines.push(s), err: (s: string) => void lines.push(s) };
+  const argv = (m[1] ?? "").trim().split(/\s+/).filter(Boolean);
+  cli(argv, io, start);
+  const out = lines.join("\n").trim();
+  return out || "mode: done";
+}
+
 export function decide(event: string, input: Input, host: Host = "claude"): Result {
+  // Before the .agent-modes/ check: `/mode reed conversation` may create it.
+  // Copilot ignores a blocked prompt, so there the skill handles `/mode`.
+  if (event === "UserPromptSubmit" && host === "claude") {
+    const out = modeCommand(String(field(input, "prompt") ?? ""), startDir(field(input, "cwd")));
+    if (out !== undefined) return { block: out };
+  }
   const root = findRoot(startDir(field(input, "cwd")));
   if (!existsSync(modesDir(root))) return {};
   const state = readState(root);

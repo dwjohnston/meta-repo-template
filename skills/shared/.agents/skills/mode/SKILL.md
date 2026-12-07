@@ -6,7 +6,7 @@ argument-hint: "[<axis> <value|off> | off | list | reed <prefix>]"
 
 # Agent modes
 
-Modes are set by the user and enforced by hooks. You only run the `mode` command and report what it prints. Don't edit `.agent-modes/` yourself.
+Modes are set by the user and enforced by hooks. In Claude Code a typed `/mode …` is run by the prompt hook and never reaches you; you get here from Copilot or from a request in plain words. You only run the `mode` command and report what it prints. Don't edit `.agent-modes/` yourself.
 
 ## Run it
 
@@ -32,7 +32,7 @@ Reply with the command's output, and nothing else unless it failed. Examples of 
 
 A new mode takes effect from the user's next prompt, not in the turn where you set it. Say so when you switch a mode on.
 
-After `mode reed conversation`, tell the user the path of `index.html` that the command printed. In VS Code they can open it with **Live Preview: Show Preview** (right-click the file), which reloads as replies arrive.
+After `mode reed conversation`, tell the user the path of `conversation.md` that the command printed. In VS Code they can open it with **Open Preview** (Ctrl+Shift+V), which refreshes as replies arrive.
 
 ## Reed conversation: prompt prefixes
 
@@ -53,4 +53,4 @@ If the user asks how to steer a reed conversation, give them this table. The hoo
 | `:new <name>`, `:conv <name>` | Start or switch to another conversation |
 | `:map` | Show the focus and the open questions |
 
-Each node in `index.html` also has buttons that copy these prefixes.
+Each node in `conversation.md` also lists the prefixes that act on it.
