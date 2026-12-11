@@ -27,18 +27,10 @@ USER_HOME=/home/${USER_NAME}
 USER_UID=$(id -u "$USER_NAME")
 USER_GID=$(id -g "$USER_NAME")
 
-# Persisted agent-state paths (named volumes declared in compose.yaml).
-AGENT_STATE_PATHS=(
-    "$USER_HOME/.copilot"
-    "$USER_HOME/.vscode-server/data/agentSessionData"
-    "$USER_HOME/.vscode-server/data/User/globalStorage"
-    "$USER_HOME/.claude"
-    "$USER_HOME/.dsh"
-)
-
-# Extra volume paths (separate_mounts, persistent_volumes) come from
-# compose.local.yaml as a colon-separated list.
-IFS=':' read -r -a EXTRA_PATHS <<< "${META_REPO_VOLUME_PATHS:-}"
+# Volume paths whose ownership needs fixing: the persisted agent state,
+# separate_mounts and persistent_volumes. compose.local.yaml passes them as a
+# colon-separated list.
+IFS=':' read -r -a VOLUME_PATHS <<< "${META_REPO_VOLUME_PATHS:-}"
 
 # chown the parent directories of a mount point (non-recursively) up to, but
 # not including, $USER_HOME or /workspace. Docker creates missing parents as root.
@@ -66,7 +58,7 @@ fix_volume() {
     fi
 }
 
-for p in "${AGENT_STATE_PATHS[@]}" "${EXTRA_PATHS[@]}"; do
+for p in "${VOLUME_PATHS[@]}"; do
     fix_volume "$p"
 done
 

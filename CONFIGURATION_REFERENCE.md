@@ -158,3 +158,22 @@ ports:
     - 5173        # http://localhost:15173
 ```
 
+
+### The dev container files
+
+`.devcontainer/Dockerfile`, `compose.yaml` and `devcontainer.json` are yours to change. `apply.sh` writes everything it needs into the generated `compose.local.yaml`:
+- the repo mounts, `separate_mounts` and `persistent_volumes`;
+- the persisted agent conversations: `~/.copilot`, `~/.claude`, `~/.dsh`, and VS Code's `agentSessionData` and `globalStorage`;
+- the read-only copies of these files in `/workspace/.workspace/`;
+- env, proxies, ports and volume names.
+
+It relies on only a few things in your files, and stops with an error if one is missing:
+
+| File | Must have |
+|---|---|
+| `compose.yaml` | A service named `dev`, with an `image` or a `build` |
+| `devcontainer.json` | `"dockerComposeFile"` listing `"compose.local.yaml"` after `"compose.yaml"` |
+| `devcontainer.json` | `"service": "dev"` and `"workspaceFolder": "/workspace"` |
+| `devcontainer.json` | `"remoteUser": "vscode"`, if set: mounts target `/home/vscode` |
+
+The image needs a `vscode` user and this repo's `docker-entrypoint.sh`, which fixes volume ownership and sets up git. Any image built from `.devcontainer/Dockerfile` has both.

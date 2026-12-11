@@ -1,8 +1,10 @@
-# Static part of the dev container's Compose config, shared by everyone.
+# Static part of the dev container's Compose config. You own this file.
 #
-# Everything host- or person-specific (your repos, separate_mounts,
-# persistent_volumes, env, proxies, volume names) lives in compose.local.yaml,
-# which ./apply.sh generates from meta-repo.yaml + meta-repo.local.yaml.
+# ./apply.sh generates compose.local.yaml, which adds everything else to the
+# `dev` service: your repos and separate_mounts, persistent_volumes, the
+# persisted agent conversations, the read-only /workspace/.workspace copies of
+# these files, env, proxies, ports and volume names. apply.sh only relies on
+# this file defining the service `dev` with an `image` or a `build`.
 # Relative paths here are relative to this .devcontainer/ directory.
 services:
   dev:
@@ -11,51 +13,3 @@ services:
       dockerfile: Dockerfile
     init: true
     # Published ports come from `ports` in meta-repo.yaml (see compose.local.yaml).
-    volumes:
-      # Read-only copies of the environment definition, so agents can see how
-      # their environment is built. compose.local.yaml is deliberately excluded
-      # because it contains host paths.
-      - type: bind
-        source: ./Dockerfile
-        target: /workspace/.workspace/Dockerfile
-        read_only: true
-      - type: bind
-        source: ./devcontainer.json
-        target: /workspace/.workspace/devcontainer.json
-        read_only: true
-      - type: bind
-        source: ./compose.yaml
-        target: /workspace/.workspace/compose.yaml
-        read_only: true
-
-      # Skills are bound per skill into each `install-skills-for` folder by
-      # compose.local.yaml (see apply.sh).
-
-      # Persisted agent conversations/state. Only these specific paths are
-      # persisted, never all of ~/.vscode-server (extension version conflicts).
-      - type: volume
-        source: copilot
-        target: /home/vscode/.copilot
-      - type: volume
-        source: vscode-agent-sessions
-        target: /home/vscode/.vscode-server/data/agentSessionData
-      - type: volume
-        source: vscode-global-storage
-        target: /home/vscode/.vscode-server/data/User/globalStorage
-      - type: volume
-        source: claude
-        # Also holds .claude.json; the entrypoint symlinks ~/.claude.json here.
-        target: /home/vscode/.claude
-      - type: volume
-        source: dsh
-        # Includes session transcripts under sessions/ and diagnostics under logs/.
-        target: /home/vscode/.dsh
-
-# compose.local.yaml gives each of these an explicit name prefixed with
-# metarepo_id, so separate meta-repos never share volumes.
-volumes:
-  copilot:
-  vscode-agent-sessions:
-  vscode-global-storage:
-  claude:
-  dsh:
