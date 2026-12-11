@@ -295,7 +295,7 @@ done
 PV_NAMES=$(q '.persistent_volumes // {} | keys | .[]')
 # The container path of persistent volume $PV.
 pv_path() {
-    q '.persistent_volumes[strenv(PV)] | ((select(tag == "!!map") | .path // ""), (select(tag == "!!str")))'
+    q '.persistent_volumes[strenv(PV)] | (select(tag == "!!str") // .path // "")'
 }
 PV_INDEX=""   # lines of `<path>\t<description>` for AGENTS.md
 while IFS= read -r pv; do
@@ -480,6 +480,45 @@ while [[ $i -lt $SKILL_TARGET_COUNT ]]; do
     i=$((i + 1))
 done
 
+# ---------------------------------------------------------------------------
+# The contract with the user-owned dev container files
+#   compose.yaml, devcontainer.json and the Dockerfile belong to the user.
+#   apply.sh only relies on the few things checked here; everything else it
+#   needs (repo mounts, agent-state volumes, .workspace binds, env) it writes
+#   into compose.local.yaml.
+# ---------------------------------------------------------------------------
+DEVCONTAINER_DIR="$SCRIPT_DIR/.devcontainer"
+DEVCONTAINER_JSON="$DEVCONTAINER_DIR/devcontainer.json"
+if [[ ! -f "$STATIC_COMPOSE" ]]; then
+    err ".devcontainer/compose.yaml is missing"
+elif [[ "$(yq '.services.dev | tag' "$STATIC_COMPOSE" 2>/dev/null)" != "!!map" ]]; then
+    err ".devcontainer/compose.yaml must define the service 'dev': compose.local.yaml adds everything to services.dev"
+elif [[ -z "$(yq '.services.dev.image // .services.dev.build // ""' "$STATIC_COMPOSE")" ]]; then
+    err ".devcontainer/compose.yaml: services.dev needs an 'image' or a 'build'"
+fi
+if [[ ! -f "$DEVCONTAINER_JSON" ]]; then
+    err ".devcontainer/devcontainer.json is missing"
+else
+    # devcontainer.json is JSONC, which yq can't parse. Drop whole-line
+    # comments and check the few keys we rely on with patterns.
+    DC_TEXT=$(grep -v '^[[:space:]]*//' "$DEVCONTAINER_JSON")
+    dc_string() {
+        printf '%s\n' "$DC_TEXT" | sed -n 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
+    }
+    if ! printf '%s\n' "$DC_TEXT" | tr -d '\n' | grep -q '"dockerComposeFile"[^]]*"compose\.local\.yaml"'; then
+        err ".devcontainer/devcontainer.json: dockerComposeFile must list \"compose.local.yaml\" (after \"compose.yaml\")"
+    fi
+    dc_service=$(dc_string service)
+    [[ "$dc_service" == dev ]] \
+        || err ".devcontainer/devcontainer.json: \"service\" must be \"dev\" (got '${dc_service:-unset}')"
+    dc_folder=$(dc_string workspaceFolder)
+    [[ "${dc_folder%/}" == /workspace ]] \
+        || err ".devcontainer/devcontainer.json: \"workspaceFolder\" must be \"/workspace\" (got '${dc_folder:-unset}')"
+    dc_user=$(dc_string remoteUser)
+    [[ -z "$dc_user" || "$dc_user" == vscode ]] \
+        || err ".devcontainer/devcontainer.json: \"remoteUser\" must be \"vscode\" (got '$dc_user'); mounts target $CONTAINER_HOME"
+fi
+
 if [[ $ERRORS -gt 0 ]]; then
     die "$ERRORS problem(s) found; compose.local.yaml was not written"
 fi
@@ -491,11 +530,6 @@ echo "{}" > "$GEN"
 gen() { yq -i "$1" "$GEN"; }
 
 PROJECT="$PROJECT_NAME" gen '.name = strenv(PROJECT)'
-
-# Names for the volumes declared in compose.yaml (agent state).
-for key in $(yq '.volumes // {} | keys | .[]' "$STATIC_COMPOSE"); do
-    K="$key" N="$PROJECT_NAME-$key" gen '.volumes[strenv(K)] = {"name": strenv(N)}'
-done
 
 # Build-time proxy -> build args
 for var in http_proxy https_proxy no_proxy; do
@@ -552,6 +586,27 @@ add_volume() {
     K="$key" N="$PROJECT_NAME-$key" gen '.volumes[strenv(K)] = {"name": strenv(N)}'
     VOLUME_PATHS="${VOLUME_PATHS:+$VOLUME_PATHS:}$target"
 }
+
+# Persisted agent conversations/state, so a rebuild keeps them. Only these
+# specific paths are persisted, never all of ~/.vscode-server (extension
+# version conflicts). Volume keys are kept stable: their names
+# (<project>-<key>) are what hold existing conversations.
+#   ~/.claude also holds .claude.json; the entrypoint symlinks ~/.claude.json there.
+#   ~/.dsh includes session transcripts under sessions/ and diagnostics under logs/.
+add_volume copilot "$CONTAINER_HOME/.copilot"
+add_volume vscode-agent-sessions "$CONTAINER_HOME/.vscode-server/data/agentSessionData"
+add_volume vscode-global-storage "$CONTAINER_HOME/.vscode-server/data/User/globalStorage"
+add_volume claude "$CONTAINER_HOME/.claude"
+add_volume dsh "$CONTAINER_HOME/.dsh"
+
+# Read-only copies of the environment definition, so agents can see how their
+# environment is built. compose.local.yaml is deliberately excluded because it
+# contains host paths. The Dockerfile is optional (compose.yaml may use `image:`).
+for f in Dockerfile devcontainer.json compose.yaml; do
+    if [[ -f "$DEVCONTAINER_DIR/$f" ]]; then
+        add_bind "./$f" "/workspace/.workspace/$f" ro
+    fi
+done
 
 # .root/AGENTS.md may hold a marker line where the folder listing goes. Render
 # it from the merged config into a generated file, and mount that instead.
